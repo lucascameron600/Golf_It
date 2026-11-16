@@ -1,6 +1,6 @@
 // Golf built on the physics sandbox.
 // Controls: A/D or Left/Right = aim,
-//           hold right mouse (or both) and swipe down then up = swing
+//           hold both mouse buttons and swipe down then up = swing
 //           (how far you pull down = power; aim for 3 beats back, 1 beat through),
 //           left-drag = aim, scroll = zoom,
 //           F = free view (WASD fly, drag to look) and back,
@@ -267,12 +267,14 @@ int main()
             camDistance = std::clamp(camDistance - io.MouseWheel, 4.0f, 25.0f);
         }
 
-        // mouse swing: hold the right button (or both), pull down for the backswing,
-        // then push back up past where you started; that's impact. Power is how
-        // far you pulled back: 30% of the window height is full power, so it feels
-        // the same at any window size. Screen y grows downward, so "down" is a bigger y.
+        // mouse swing: hold both buttons, pull down for the backswing, then push
+        // back up past where you started; that's impact. Letting go of either button
+        // cancels it. Power is how far you pulled back: 30% of the window height is
+        // full power, so it feels the same at any window size. Screen y grows
+        // downward, so "down" is a bigger y.
         float fullSwing = io.DisplaySize.y * 0.3f;
-        if (!swinging && !freeView && io.MouseDown[1] && !io.WantCaptureMouse && game.state() == BallState::Ready) {
+        bool bothButtons = io.MouseDown[0] && io.MouseDown[1];
+        if (!swinging && !freeView && bothButtons && !io.WantCaptureMouse && game.state() == BallState::Ready) {
             swinging = true;
             swingStart = swingTop = io.MousePos;
             power = 0.0f;
@@ -283,7 +285,7 @@ int main()
             // a few pixels of slack so hand jitter doesn't start a clock. The move
             // began during the last frame, hence now - dt
             if (downStartTime < 0.0f && swingTop.y - m.y > 3.0f) downStartTime = now - dt;
-            if (!io.MouseDown[1] || game.state() != BallState::Ready) {
+            if (!bothButtons || game.state() != BallState::Ready) {
                 swinging = false;                    // let go before impact: no shot
                 power = 0.0f;
             } else if (m.y > swingTop.y) {
@@ -434,7 +436,7 @@ int main()
             ImGui::BulletText("Left-drag: aim, scroll: zoom");
             ImGui::BulletText("F: free view (WASD fly, drag to look, Space / Ctrl up / down,");
             ImGui::BulletText("   Shift faster, arrows aim); F again: back behind the ball");
-            ImGui::BulletText("Hold right mouse (or both): pull down, push up to hit");
+            ImGui::BulletText("Hold both mouse buttons: pull down, push up to hit");
             ImGui::BulletText("Pull back farther for more power (red mark = full)");
             ImGui::BulletText("Lean the push left/right to start the ball left/right");
             ImGui::BulletText("Tempo: take 3x as long going back as coming through");
@@ -596,7 +598,7 @@ int main()
             ImGui::TextDisabled("%.1f DEG %s", std::fabs(lastPathDeg), lastPathDeg >= 0 ? "RIGHT" : "LEFT");
             showTempo();
         } else {
-            ImGui::Text("Hold right mouse, pull down, push up to swing");
+            ImGui::Text("Hold both mouse buttons, pull down, push up to swing");
         }
         ImGui::PopFont();
         ImGui::End();
