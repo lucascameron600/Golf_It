@@ -9,6 +9,8 @@ app
 # the game and editor built on macOS / Linux (no .exe there)
 src/golf
 src/editor
+# the browser build (make web)
+web/build
 
 gmon.out
 analysis.txt

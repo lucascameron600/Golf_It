@@ -24,6 +24,15 @@
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#include <functional>
+// A browser tab freezes if code loops forever, so on the web the body of the
+// game loop becomes a function the browser calls once per screen refresh.
+static std::function<void()> webFrame;
+static void runWebFrame() { webFrame(); }
+#endif
+
 // golf names for strokes relative to par
 static const char* scoreName(int strokes, int par) {
     if (strokes == 1) return "Hole in one!";
@@ -223,7 +232,11 @@ int main()
         }
     };
 
+#ifdef __EMSCRIPTEN__
+    webFrame = [&]()
+#else
     while (!glfwWindowShouldClose(window))
+#endif
     {
         float now = (float)glfwGetTime();
         float dt = now - lastFrame;
@@ -364,7 +377,9 @@ int main()
         // ---------- camera ----------
         int fbW, fbH;
         glfwGetFramebufferSize(window, &fbW, &fbH);
-        if (fbW == 0 || fbH == 0) continue; // minimized
+#ifndef __EMSCRIPTEN__
+        if (fbW == 0 || fbH == 0) continue; // minimized (a web page can't be)
+#endif
         glm::vec3 aimDir(std::sin(aimAngle), 0.0f, -std::cos(aimAngle));
         // follow the ball smoothly instead of snapping
         camTarget += (game.ballPosition() - camTarget) * std::min(1.0f, 6.0f * dt);
@@ -704,6 +719,12 @@ int main()
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
         glfwSwapBuffers(window);
     }
+#ifdef __EMSCRIPTEN__
+    ;
+    // 0 = run at the screen's refresh rate; true = main() never returns, so
+    // everything the loop uses above stays alive
+    emscripten_set_main_loop(runWebFrame, 0, true);
+#endif
 
     golfRenderer.cleanup();
     render.imguiCleanup();

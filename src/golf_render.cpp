@@ -6,9 +6,17 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
+// The line every shader starts with. Desktop OpenGL 3.3 and the browser's WebGL 2
+// speak nearly the same shader language, but each wants its own #version line
+// (WebGL insists it's the very first line) and WebGL also needs a precision.
+#ifdef __EMSCRIPTEN__
+#define SHADER_VERSION "#version 300 es\nprecision highp float;\n"
+#else
+#define SHADER_VERSION "#version 330 core\n"
+#endif
+
 // Same MVP vertex shader as the sandbox, but it also passes the world position on.
-static const char* golfVertexSrc = R"glsl(
-#version 330 core
+static const char* golfVertexSrc = SHADER_VERSION R"glsl(
 layout (location = 0) in vec3 aPos;
 uniform mat4 model;
 uniform mat4 view;
@@ -26,8 +34,7 @@ void main()
 // world position changes across neighbouring pixels, and their cross product
 // is the surface direction (flat shading, one shade per triangle). This is
 // also what makes slopes visible: tilted ground gets a different shade.
-static const char* golfFragmentSrc = R"glsl(
-#version 330 core
+static const char* golfFragmentSrc = SHADER_VERSION R"glsl(
 in vec3 worldPos;
 out vec4 FragColor;
 uniform vec4 inputColor;
