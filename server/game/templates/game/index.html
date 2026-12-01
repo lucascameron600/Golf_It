@@ -1,0 +1,48 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Golf It</title>
+  <link rel="stylesheet" href="{% static 'game/style.css' %}">
+</head>
+<body>
+  <h1>Golf It</h1>
+  <!-- the game draws here; right-click is blocked so the swing doesn't open a menu -->
+  <canvas id="canvas" width="1280" height="800" oncontextmenu="event.preventDefault()"></canvas>
+  <p id="status">Loading the course...</p>
+  <p id="ws">WebSocket: connecting...</p>
+
+  <script>
+    // settings for the game's loader (golf.js, made by Emscripten)
+    const status = document.getElementById("status");
+    var Module = {
+      canvas: document.getElementById("canvas"),
+      // golf.wasm and golf.data sit next to golf.js in the static folder, not next to the page
+      locateFile: (file) => "{% static 'game/' %}" + file,
+      // golf.js reports download progress here, then "" once the game is running
+      setStatus: (text) => {
+        status.textContent = text || "Hold both mouse buttons, pull down, then push up to swing.";
+      },
+      onAbort: () => { status.textContent = "The game stopped with an error (see the browser console)."; },
+    };
+  </script>
+  <script src="{% static 'game/golf.js' %}" async></script>
+
+  <script>
+    // wss:// on the HTTPS Cloud Run URL, ws:// on localhost
+    const scheme = location.protocol === "https:" ? "wss" : "ws";
+    const socket = new WebSocket(`${scheme}://${location.host}/ws/echo/`);
+    const wsStatus = document.getElementById("ws");
+    let working = false;
+    socket.onopen = () => socket.send("hello");
+    socket.onmessage = (e) => {
+      working = true;
+      wsStatus.textContent = `WebSocket: working (server replied "${e.data}")`;
+    };
+    socket.onclose = () => {
+      if (!working) wsStatus.textContent = "WebSocket: could not connect";
+    };
+  </script>
+</body>
+</html>
