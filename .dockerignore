@@ -1,0 +1,13 @@
+# things on your computer that shouldn't be sent to the Docker build
+.git
+.claude
+.vscode
+**/.venv
+**/__pycache__
+server/db.sqlite3
+server/staticfiles
+web/build
+src/golf
+src/editor
+**/*.o
+**/*.exe

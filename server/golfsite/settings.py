@@ -1,0 +1,41 @@
+"""Settings for the Golf It website (Django + Channels)."""
+import os
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+# The defaults are for running on your own computer. On Cloud Run, set
+# DJANGO_SECRET_KEY and leave DJANGO_DEBUG unset so visitors never see debug pages.
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-only-not-secret")
+DEBUG = os.environ.get("DJANGO_DEBUG") == "1"
+# ".run.app" matches any Cloud Run URL, so we don't need to know ours ahead of time
+ALLOWED_HOSTS = ["localhost", "127.0.0.1", ".run.app"]
+
+INSTALLED_APPS = [
+    "django.contrib.staticfiles",
+    "game",
+]
+
+MIDDLEWARE = [
+    "django.middleware.security.SecurityMiddleware",
+    "django.middleware.common.CommonMiddleware",
+]
+
+ROOT_URLCONF = "golfsite.urls"
+ASGI_APPLICATION = "golfsite.asgi.application"
+
+TEMPLATES = [{
+    "BACKEND": "django.template.backends.django.DjangoTemplates",
+    "APP_DIRS": True,  # looks in game/templates/
+}]
+
+DATABASES = {
+    "default": {
+        "ENGINE": "django.db.backends.sqlite3",
+        "NAME": BASE_DIR / "db.sqlite3",
+    }
+}
+
+STATIC_URL = "static/"
+# collectstatic copies every app's static/ folder here, and nginx serves it from there
+STATIC_ROOT = BASE_DIR / "staticfiles"

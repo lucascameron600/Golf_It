@@ -129,7 +129,11 @@ void Render::imguiSetup(GLFWwindow* window){
     ImGui::CreateContext();
     ImGuiIO& imio = ImGui::GetIO(); (void) imio;
     ImGui_ImplGlfw_InitForOpenGL(window, true);
+#ifdef __EMSCRIPTEN__
+    ImGui_ImplOpenGL3_Init(nullptr);  // in the browser ImGui picks WebGL's shader version itself
+#else
     ImGui_ImplOpenGL3_Init("#version 330");
+#endif
 }
 
 void Render::imguiCleanup(){

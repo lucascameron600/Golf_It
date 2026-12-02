@@ -9,6 +9,14 @@ app
 # the game and editor built on macOS / Linux (no .exe there)
 src/golf
 src/editor
+# the browser build (make web)
+web/build
+
+# the website (server/): its Python packages and local database
+server/.venv
+server/db.sqlite3
+server/staticfiles
+__pycache__
 
 gmon.out
 analysis.txt

@@ -1,0 +1,6 @@
+Django==5.2.19
+channels==4.3.2
+uvicorn[standard]==0.55.0
+# used only in the Docker image
+gunicorn==27.0.1
+uvicorn-worker==0.4.0
