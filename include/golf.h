@@ -212,9 +212,10 @@ private:
     float slowTime = 0.0f;        // how long the ball has been almost still
     float rollTime = 0.0f;        // how long this shot has been rolling
 
-    const float dt = 1.0f / 120.0f;  // small fixed step so fast balls can't skip through walls
+    // static, so a whole game can be copied over another (two player swaps them)
+    static constexpr float dt = 1.0f / 120.0f;  // small fixed step so fast balls can't skip through walls
     float accumulator = 0.0f;
-    const float gravity = -9.8f;
+    static constexpr float gravity = -9.8f;
 };
 
 #endif

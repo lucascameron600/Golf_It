@@ -1,11 +1,15 @@
 // Golf built on the physics sandbox.
+// Starts on a main screen: Solo, or Two Player, where two people take turns
+// shot by shot. Two player is online in the browser version (one makes a room,
+// the other joins with its code; see online.h), or both at one computer.
 // Controls: A/D or Left/Right = aim,
 //           hold both mouse buttons and swipe down then up = swing
 //           (how far you pull down = power; aim for 3 beats back, 1 beat through),
 //           left-drag = aim, scroll = zoom,
 //           F = free view (WASD fly, drag to look) and back,
 //           Q / E = longer / shorter club (the game suggests one before each shot),
-//           hold C = overview camera, R = restart hole, Enter = next hole, Esc = quit
+//           hold C = overview camera, R = restart hole (solo), Enter = next hole,
+//           Esc = back to the main screen (Esc there quits)
 #include <glad/gl.h>
 #include <GLFW/glfw3.h>
 #include <cmath>
@@ -14,12 +18,14 @@
 #include <algorithm>
 #include <random>
 #include <string>
+#include <cstring>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include "render.h"
 #include "golf.h"
 #include "golf_render.h"
 #include "clubs.h"
+#include "online.h"
 #include "imgui.h"
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
@@ -126,6 +132,26 @@ int main()
     printClubDistances(clubs);
 
     GolfGame game;
+    // Two player: `game` is always whoever is up. The other player's game waits
+    // in otherGame, and the two swap places when the turn changes.
+    // Online (the web build), each browser runs both games: a swing is sent to
+    // the other browser (see hitBall), which plays the same shot with the same
+    // physics, so both see the same thing and the turns change together.
+    bool onMenu = true;   // the main screen shows until a mode is picked
+    int menuPage = 0;     // 0 = pick a mode, 1 = two player choices, 2 = in a room, waiting
+    std::string menuNote; // a line on the main screen: what's happening, or what went wrong
+    std::string roomCode; // online: the room we're in
+    char joinCode[5] = "";  // typed on the two player page
+    std::string held;     // online: a message that has to wait (a shot while a ball still rolls)
+    int playerCount = 1;  // 1 = solo, 2 = two player
+    bool online = false;  // two player over the internet (otherwise both at this computer)
+    int me = 0;           // online: which player this browser is (0 or 1)
+    int whoseTurn = 0;    // 0 = player 1 is up, 1 = player 2
+    GolfGame otherGame;
+    float otherAim = 0.0f;       // where the waiting player was aiming
+    float switchTimer = -1.0f;   // counts down to the other player's turn (< 0 = not waiting)
+    bool shotWasRolling = false; // to spot the frame a shot ends
+    const glm::vec4 playerColor[2] = { {1.0f, 1.0f, 1.0f, 1.0f}, {1.0f, 0.82f, 0.2f, 1.0f} };  // ball and name
     SurfaceFeel turfDefaults[4];  // for the Reset turf button
     for (int s = 0; s < 4; s++) turfDefaults[s] = game.feel[s];
 
@@ -194,6 +220,7 @@ int main()
     // after the ball goes back on a tee: face down the hole, forget the old shot
     auto newHole = [&]() {
         aimAngle = game.hole().startAim;
+        otherAim = otherGame.hole().startAim;
         camTarget = game.ballPosition();
         tracer.clear();
         landed = false;
@@ -232,6 +259,270 @@ int main()
         }
     };
 
+    // ---------- players and turns ----------
+    auto playerGame = [&](int p) -> GolfGame& { return p == whoseTurn ? game : otherGame; };
+    auto playerName = [&](int p) -> std::string {
+        if (playerCount == 2) return "PLAYER " + std::to_string(p + 1);
+        return upper(proPlayer.empty() ? "Player" : proPlayer);
+    };
+    // score against par over the finished holes
+    auto scoreToPar = [](const GolfGame& g) {
+        int d = 0;
+        for (int i = 0; i < (int)g.scorecard().size(); i++) d += g.scorecard()[i] - g.allHoles()[i].par;
+        return d;
+    };
+
+    // the hole is over once every player's ball is in
+    auto holeDone = [&]() {
+        return game.state() == BallState::Sunk && (playerCount == 1 || otherGame.state() == BallState::Sunk);
+    };
+    // online, this browser only swings on its own turn
+    auto myTurn = [&]() { return !online || whoseTurn == me; };
+
+    // every shot goes through here. Online, our own shots are also sent to the
+    // other browser: the club, the aim and power after the swing's scatter, and
+    // where the ball was, so it can play the very same shot
+    auto hitBall = [&](float aim, float strength) {
+        if (online && whoseTurn == me) {
+            glm::vec3 b = game.ballPosition();
+            char msg[300];  // %.9g: enough digits to get back the exact same float
+            std::snprintf(msg, sizeof(msg), "shot %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g",
+                          aim, strength, game.launchAngle, game.maxHitSpeed, game.landingAngle, game.landingSpeed,
+                          game.landingSpin, b.x, b.y, b.z, lastTempo, lastPathDeg);
+            online::send(msg);
+        }
+        tracer.clear();  // a new shot: start a fresh tracer from here
+        shotStart = game.ballPosition();
+        landed = wasAirborne = false;
+        game.hit(aim, strength);
+    };
+
+    // hand the course to the other player (Settings changes carry over)
+    auto switchPlayer = [&]() {
+        for (int s = 0; s < 4; s++) otherGame.feel[s] = game.feel[s];
+        otherGame.maxSinkSpeed = game.maxSinkSpeed;
+        std::swap(game, otherGame);
+        std::swap(aimAngle, otherAim);
+        whoseTurn = 1 - whoseTurn;
+        switchTimer = -1.0f;
+        tracer.clear();
+        landed = false;
+        needClub = true;
+        freeView = false;
+        resetCamera();
+    };
+
+    // a fresh round from hole 1 (main screen buttons and Play again)
+    auto startRound = [&](int players) {
+        if (whoseTurn == 1) switchPlayer();  // player 1 tees off first
+        playerCount = players;
+        game.restartCourse();
+        otherGame.restartCourse();  // both games always load the same hole
+        courseDone = false;
+        switchTimer = -1.0f;
+        shotWasRolling = false;
+        held.clear();
+        onMenu = false;
+        menuNote.clear();
+        newHole();
+        resetCamera();
+    };
+
+    // next hole (both players together) or, solo, retry this one
+    auto goToHole = [&](bool next) {
+        if (next) {
+            if (whoseTurn == 1) switchPlayer();  // player 1 tees off first
+            otherGame.nextHole();                // both games move on together
+            if (!game.nextHole()) { courseDone = true; return; }
+        } else {
+            game.resetHole();
+        }
+        newHole();
+    };
+    // the Next hole button or Enter. Online, the other browser moves on too
+    auto pressNextHole = [&]() {
+        if (online) online::send("next " + std::to_string(game.holeNumber()));
+        goToHole(true);
+    };
+    auto pressPlayAgain = [&]() {
+        if (online) online::send("again");
+        startRound(playerCount);
+    };
+
+    // back to the main screen; online that closes the room
+    auto leaveRound = [&](const std::string& note) {
+        online::disconnect();
+        online = false;
+        onMenu = true;
+        menuPage = 0;
+        menuNote = note;
+    };
+
+    // One message from the room server or the other player (protocol in
+    // server/game/consumers.py). Returns false if it has to wait for a later frame.
+    auto handleMessage = [&](const std::string& m) {
+        char word[16] = "", text[64] = "";
+        std::sscanf(m.c_str(), "%15s", word);
+        std::string w = word;
+        if (w == "room") {        // in a room: "room ABCD 0"
+            int player = 0;
+            if (std::sscanf(m.c_str(), "room %63s %d", text, &player) == 2) {
+                roomCode = text;
+                me = player;
+                menuNote = me == 0 ? "Waiting for the other player to join..." : "Joined!";
+            }
+        } else if (w == "start") {  // both players are in
+            online = true;
+            startRound(2);
+        } else if (w == "error") {  // e.g. no room with that code
+            online::disconnect();
+            menuPage = 1;
+            menuNote = m.size() > 6 ? m.substr(6) : "Something went wrong";
+        } else if (w == "left" || w == "closed") {
+            bool inRound = online && !onMenu;
+            leaveRound(w == "left" ? "The other player left" : "Lost the connection to the server");
+            if (!inRound && w == "closed") {  // couldn't make or join a room
+                menuPage = 1;
+                menuNote = "Couldn't reach the server";
+            }
+        } else if (w == "shot" && online && !onMenu) {
+            // the other player's swing: play it once their ball is waiting here too
+            if (whoseTurn == me || game.state() != BallState::Ready || switchTimer >= 0.0f || courseDone) return false;
+            float v[12];
+            if (std::sscanf(m.c_str(), "shot %f %f %f %f %f %f %f %f %f %f %f %f", &v[0], &v[1], &v[2], &v[3],
+                            &v[4], &v[5], &v[6], &v[7], &v[8], &v[9], &v[10], &v[11]) != 12) return true;
+            game.launchAngle = v[2];
+            game.maxHitSpeed = v[3];
+            game.landingAngle = v[4];
+            game.landingSpeed = v[5];
+            game.landingSpin = v[6];
+            glm::vec3 from(v[7], v[8], v[9]);
+            if (glm::length(from - game.ballPosition()) > 0.001f) game.placeBall(from);  // in case the two ever drift apart
+            lastTempo = v[10];
+            lastPathDeg = v[11];
+            aimAngle = v[0];
+            hitBall(v[0], v[1]);
+        } else if (w == "next" && online && !onMenu) {
+            // they moved on: follow once our copy of the last putt has dropped too
+            int hole = 0;
+            std::sscanf(m.c_str(), "next %d", &hole);
+            if (courseDone || hole != game.holeNumber()) return true;  // we both pressed it
+            if (!holeDone()) return false;
+            goToHole(true);
+        } else if (w == "again" && online && !onMenu) {
+            if (courseDone) startRound(2);
+        }
+        return true;
+    };
+
+    // looking down on the middle of the hole from above, `around` radians round it
+    auto overviewCamera = [&](float around) {
+        glm::vec2 lo(1e9f), hi(-1e9f);
+        for (const Rect& r : game.hole().greens) { lo = glm::min(lo, r.min); hi = glm::max(hi, r.max); }
+        glm::vec3 mid((lo.x + hi.x) * 0.5f, 0.0f, (lo.y + hi.y) * 0.5f);
+        mid.y = game.groundHeight(mid.x, mid.z);
+        float size = std::max(hi.x - lo.x, hi.y - lo.y);
+        glm::vec3 eye(std::sin(around) * size * 0.35f, size * 1.1f, std::cos(around) * size * 0.35f);
+        return glm::lookAt(mid + eye, mid, glm::vec3(0, 1, 0));
+    };
+
+    // ---------- main screen ----------
+    // the hole slowly turning behind a title and one button per mode
+    auto drawMainMenu = [&](float now) {
+        int fbW, fbH;
+        glfwGetFramebufferSize(window, &fbW, &fbH);
+        if (fbW == 0 || fbH == 0) return;  // minimized
+        glViewport(0, 0, fbW, fbH);
+        glClearColor(0.55f, 0.78f, 0.95f, 1.0f); // sky
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        glm::mat4 projection = glm::perspective(glm::radians(60.0f), (float)fbW / fbH, 0.1f, 1500.0f);
+        golfRenderer.ballColor = playerColor[0];
+        golfRenderer.draw(game, overviewCamera(now * 0.1f), projection, aimAngle, 0.0f, false);
+
+        ImGui_ImplOpenGL3_NewFrame();
+        ImGui_ImplGlfw_NewFrame();
+        ImGui::NewFrame();
+        const ImVec2 screen = ImGui::GetIO().DisplaySize;
+        const float width = 320.0f;  // buttons and title share this width
+        ImGui::SetNextWindowPos(ImVec2(screen.x * 0.5f, screen.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.04f, 0.09f, 0.20f, 0.90f));
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.52f, 0.24f, 1.0f));  // grass green
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.22f, 0.66f, 0.31f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.12f, 0.42f, 0.19f, 1.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(40, 30));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(10, 14));
+        ImGui::Begin("##menu", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
+                                        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+        auto centered = [&](const char* text) {
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (width - ImGui::CalcTextSize(text).x) * 0.5f);
+            ImGui::Text("%s", text);
+        };
+        ImGui::PushFont(hudFont, 60.0f);
+        centered("GOLF IT");
+        ImGui::PopFont();
+        ImGui::PushFont(hudFont, 24.0f);
+        const ImVec2 big(width, 56), small(width, 44);
+        if (menuPage == 0) {
+            if (ImGui::Button("SOLO", big)) startRound(1);
+            if (ImGui::Button("TWO PLAYER", big)) { menuPage = 1; menuNote.clear(); }
+#ifndef __EMSCRIPTEN__
+            if (ImGui::Button("QUIT", small)) glfwSetWindowShouldClose(window, true);
+#endif
+        } else if (menuPage == 1) {
+            // online: make a room and share its code, or type in someone's code
+            ImGui::BeginDisabled(!online::available());
+            if (ImGui::Button("CREATE ROOM", big)) {
+                roomCode.clear();
+                menuNote = "Making a room...";
+                menuPage = 2;
+                online::connect("new");
+            }
+            ImGui::SetNextItemWidth(width - 110);
+            bool typedEnter = ImGui::InputTextWithHint("##code", "ROOM CODE", joinCode, sizeof(joinCode),
+                ImGuiInputTextFlags_CharsUppercase | ImGuiInputTextFlags_CharsNoBlank | ImGuiInputTextFlags_EnterReturnsTrue);
+            ImGui::SameLine();
+            bool codeTyped = std::strlen(joinCode) == 4;
+            ImGui::BeginDisabled(!codeTyped);
+            if ((ImGui::Button("JOIN", ImVec2(100, 0)) || typedEnter) && codeTyped) {
+                roomCode.clear();
+                menuNote = std::string("Joining ") + joinCode + "...";
+                menuPage = 2;
+                online::connect(joinCode);
+            }
+            ImGui::EndDisabled();
+            ImGui::EndDisabled();
+            if (ImGui::Button("SAME COMPUTER", small)) { online = false; startRound(2); }
+            if (ImGui::Button("BACK", small)) { menuPage = 0; menuNote.clear(); }
+        } else {
+            // in a room: show the code to share until the other player joins
+            if (!roomCode.empty()) {
+                ImGui::PushFont(hudFont, 15.0f);
+                centered("ROOM CODE");
+                ImGui::PopFont();
+                ImGui::PushFont(hudFont, 64.0f);
+                centered(roomCode.c_str());
+                ImGui::PopFont();
+            }
+            if (ImGui::Button("CANCEL", small)) { online::disconnect(); menuPage = 1; menuNote.clear(); }
+        }
+        ImGui::PopFont();
+        ImGui::PushFont(hudFont, 15.0f);
+        if (!menuNote.empty()) ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.2f, 1), "%s", menuNote.c_str());
+        else if (menuPage == 0) ImGui::TextDisabled("Two player: take turns, one shot each");
+        else if (menuPage == 1 && !online::available()) ImGui::TextDisabled("Online rooms are in the browser version");
+        else if (menuPage == 1) ImGui::TextDisabled("Make a room and share its code, or join one");
+        ImGui::PopFont();
+        ImGui::End();
+        ImGui::PopStyleVar(4);
+        ImGui::PopStyleColor(4);
+        ImGui::Render();
+        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+        glfwSwapBuffers(window);
+    };
+    bool escDown = false;
+
 #ifdef __EMSCRIPTEN__
     webFrame = [&]()
 #else
@@ -243,9 +534,27 @@ int main()
         lastFrame = now;
         glfwPollEvents();
 
+        // Esc: from a round back to the main screen, from a menu page back a
+        // page, from the first page quit
+        if (pressedOnce(window, GLFW_KEY_ESCAPE, escDown)) {
+            if (!onMenu) leaveRound("");
+            else if (menuPage > 0) { online::disconnect(); menuPage = 0; menuNote.clear(); }
+            else glfwSetWindowShouldClose(window, true);
+        }
+
+        // online: everything that came in since last frame, in order
+        while ((!held.empty() || online::receive(held)) && handleMessage(held)) held.clear();
+
+        if (onMenu) {
+            drawMainMenu(now);
+#ifdef __EMSCRIPTEN__
+            return;  // the rest of the frame is the round
+#else
+            continue;
+#endif
+        }
+
         // ---------- input ----------
-        if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS)
-            glfwSetWindowShouldClose(window, true);
 
         bool fine = glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS; // slow aiming (fast flying in free view)
         float turn = (fine ? 0.3f : 1.5f) * dt;
@@ -287,7 +596,8 @@ int main()
         // downward, so "down" is a bigger y.
         float fullSwing = io.DisplaySize.y * 0.3f;
         bool bothButtons = io.MouseDown[0] && io.MouseDown[1];
-        if (!swinging && !freeView && bothButtons && !io.WantCaptureMouse && game.state() == BallState::Ready) {
+        if (!swinging && !freeView && bothButtons && !io.WantCaptureMouse && game.state() == BallState::Ready &&
+            switchTimer < 0.0f && myTurn()) {  // two player: not while the turn is passing
             swinging = true;
             swingStart = swingTop = io.MousePos;
             power = 0.0f;
@@ -325,11 +635,8 @@ int main()
                     float offLine = path * 0.25f + aimMiss;
                     lastPathDeg = glm::degrees(offLine);
                     lastTempo = tempo;
-                    tracer.clear();  // a new shot: start a fresh tracer from here
-                    shotStart = game.ballPosition();
-                    landed = wasAirborne = false;
                     // capped at 1: a full swing can come up short but never beats the club's yardage
-                    game.hit(aimAngle + offLine, std::clamp(power * powerMiss, 0.02f, 1.0f));
+                    hitBall(aimAngle + offLine, std::clamp(power * powerMiss, 0.02f, 1.0f));
                 }
                 swinging = false;
             }
@@ -339,17 +646,19 @@ int main()
         if (pressedOnce(window, GLFW_KEY_Q, qDown)) selectSlot(bagSlot - 1);
         if (pressedOnce(window, GLFW_KEY_E, eDown)) selectSlot(bagSlot + 1);
 
-        auto goToHole = [&](bool next) {
-            if (next && !game.nextHole()) { courseDone = true; return; }
-            if (!next) game.resetHole();
-            newHole();
-        };
-        if (pressedOnce(window, GLFW_KEY_R, rDown) && !courseDone) goToHole(false);
-        if (pressedOnce(window, GLFW_KEY_ENTER, enterDown) && game.state() == BallState::Sunk && !courseDone)
-            goToHole(true);
+        if (pressedOnce(window, GLFW_KEY_R, rDown) && !courseDone && playerCount == 1) goToHole(false);
+        if (pressedOnce(window, GLFW_KEY_ENTER, enterDown) && holeDone() && !courseDone) pressNextHole();
 
         // ---------- physics ----------
         game.update(dt);
+
+        // two player: when a shot ends it's the other player's turn, after a
+        // moment to see where it went (unless their ball is already in the hole)
+        bool shotRolling = game.state() == BallState::Rolling;
+        if (shotWasRolling && !shotRolling && playerCount == 2 && otherGame.state() != BallState::Sunk)
+            switchTimer = 1.5f;
+        shotWasRolling = shotRolling;
+        if (switchTimer >= 0.0f && (switchTimer -= dt) < 0.0f) switchPlayer();
 
         // shot tracer: remember the ball's path, and the first touchdown after
         // it's been properly in the air (so a putt or a hop off the tee doesn't count)
@@ -387,13 +696,7 @@ int main()
         if (freeView) {
             view = glm::lookAt(freePos, freePos + freeForward(), glm::vec3(0, 1, 0));
         } else if (glfwGetKey(window, GLFW_KEY_C) == GLFW_PRESS) {
-            // overview: look down at the middle of the hole
-            glm::vec2 lo(1e9f), hi(-1e9f);
-            for (const Rect& r : game.hole().greens) { lo = glm::min(lo, r.min); hi = glm::max(hi, r.max); }
-            glm::vec3 mid((lo.x + hi.x) * 0.5f, 0.0f, (lo.y + hi.y) * 0.5f);
-            mid.y = game.groundHeight(mid.x, mid.z);
-            float size = std::max(hi.x - lo.x, hi.y - lo.y);
-            view = glm::lookAt(mid + glm::vec3(0, size * 1.1f, size * 0.35f), mid, glm::vec3(0, 1, 0));
+            view = overviewCamera(0.0f);  // look down at the middle of the hole
         } else {
             glm::vec3 eye = camTarget - aimDir * camDistance + glm::vec3(0, camHeight, 0);
             // don't let the camera sink into a hill behind the ball
@@ -411,14 +714,22 @@ int main()
         glViewport(0, 0, fbW, fbH);
         glClearColor(0.55f, 0.78f, 0.95f, 1.0f); // sky
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        golfRenderer.ballColor = playerColor[whoseTurn];
         golfRenderer.draw(game, view, projection, aimAngle, power, false);  // the shot preview below replaces its aim dots
-        {
-            // tee peg: a waiting ball above the ground is sitting on a tee
-            glm::vec3 b = game.ballPosition();
-            float ground = game.groundHeight(b.x, b.z), bottom = b.y - game.ballRadius();
-            if (game.state() == BallState::Ready && bottom > ground + 0.05f)
+        // tee peg: a waiting ball above the ground is sitting on a tee
+        auto drawTeePeg = [&](const GolfGame& g) {
+            glm::vec3 b = g.ballPosition();
+            float ground = g.groundHeight(b.x, b.z), bottom = b.y - g.ballRadius();
+            if (g.state() == BallState::Ready && bottom > ground + 0.05f)
                 golfRenderer.drawBox(glm::vec3(b.x - 0.06f, ground, b.z - 0.06f),
                                      glm::vec3(b.x + 0.06f, bottom, b.z + 0.06f), glm::vec4(1, 1, 1, 1));
+        };
+        drawTeePeg(game);
+        // two player: the waiting player's ball too (not while both sit on the same tee)
+        glm::vec3 otherBall = otherGame.ballPosition();
+        if (playerCount == 2 && otherGame.state() != BallState::Sunk && glm::length(otherBall - game.ballPosition()) > 0.01f) {
+            golfRenderer.drawSphere(otherBall, glm::vec3(otherGame.ballRadius()), playerColor[1 - whoseTurn]);
+            drawTeePeg(otherGame);
         }
 
         // ---------- HUD ----------
@@ -458,15 +769,16 @@ int main()
             ImGui::BulletText("Bad timing sprays the shot; long clubs spray the most");
             ImGui::BulletText("Q / E: longer / shorter club");
             ImGui::BulletText("Hold C: overview of the hole");
-            ImGui::BulletText("R: restart hole   Esc: quit");
+            ImGui::BulletText("R: restart hole (solo)   Esc: main screen");
         }
-        if (ImGui::CollapsingHeader("Physics tuning")) {
+        // online, both browsers have to run the same physics, so these stay as they are
+        if (!online && ImGui::CollapsingHeader("Physics tuning")) {
             ImGui::SliderFloat("Max hit speed", &game.maxHitSpeed, 2.0f, 80.0f);
             ImGui::SliderFloat("Max speed into cup", &game.maxSinkSpeed, 1.0f, 10.0f);
             ImGui::SliderFloat("Camera distance", &camDistance, 4.0f, 25.0f);
             ImGui::SliderFloat("Camera height", &camHeight, 1.0f, 15.0f);
         }
-        if (ImGui::CollapsingHeader("Turf: bounce and roll")) {
+        if (!online && ImGui::CollapsingHeader("Turf: bounce and roll")) {
             // the shot preview replays with these every frame, so changes show right away
             for (int s = 0; s < 4; s++) {
                 SurfaceFeel& f = game.feel[s];
@@ -512,18 +824,26 @@ int main()
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14, 10));
         ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 3.0f);
 
-        // scorebug (top left): player, score to par over the finished holes, holes finished
-        int played = (int)game.scorecard().size(), toPar = 0;
-        for (int i = 0; i < played; i++) toPar += game.scorecard()[i] - game.allHoles()[i].par;
-        std::string playerName = upper(proPlayer.empty() ? "Player" : proPlayer);
+        // scorebug (top left): each player and their score to par over the finished
+        // holes (whoever is up in their ball's color), then holes finished
+        int played = (int)game.scorecard().size();
         ImGui::SetNextWindowPos(ImVec2(16, 16));
         ImGui::Begin("##scorebug", nullptr, hudFlags | ImGuiWindowFlags_NoInputs);
         ImGui::PushFont(hudFont, 26.0f);
-        ImGui::Text("%s", playerName.c_str());
-        ImGui::SameLine(0, 28);
-        // TV colors: red under par, white even, blue over
-        ImVec4 parColor = toPar < 0 ? ImVec4(1.0f, 0.32f, 0.25f, 1) : toPar > 0 ? ImVec4(0.55f, 0.78f, 1.0f, 1) : ImVec4(1, 1, 1, 1);
-        ImGui::TextColored(parColor, "%s", toParText(toPar).c_str());
+        for (int p = 0; p < playerCount; p++) {
+            int toPar = scoreToPar(playerGame(p));
+            const glm::vec4& c = playerColor[p];
+            if (p == whoseTurn) ImGui::TextColored(ImVec4(c.r, c.g, c.b, 1), "%s", playerName(p).c_str());
+            else ImGui::TextDisabled("%s", playerName(p).c_str());
+            ImGui::SameLine(0, 28);
+            // TV colors: red under par, white even, blue over
+            ImVec4 parColor = toPar < 0 ? ImVec4(1.0f, 0.32f, 0.25f, 1) : toPar > 0 ? ImVec4(0.55f, 0.78f, 1.0f, 1) : ImVec4(1, 1, 1, 1);
+            ImGui::TextColored(parColor, "%s", toParText(toPar).c_str());
+            if (online && p == me) {
+                ImGui::SameLine();
+                ImGui::TextDisabled("YOU");
+            }
+        }
         ImGui::PopFont();
         ImGui::PushFont(hudFont, 15.0f);
         ImGui::TextDisabled("THRU %d", played);
@@ -569,6 +889,13 @@ int main()
         ImGui::SetNextWindowPos(ImVec2(screen.x * 0.5f, screen.y - 16), ImGuiCond_Always, ImVec2(0.5f, 1.0f));
         ImGui::Begin("##clubbar", nullptr, hudFlags);
         int row = bag[bagSlot];
+        if (playerCount == 2 && !courseDone) {
+            const glm::vec4& c = playerColor[whoseTurn];
+            ImGui::PushFont(hudFont, 22.0f);
+            if (online && myTurn()) ImGui::TextColored(ImVec4(c.r, c.g, c.b, 1), "YOUR TURN");
+            else ImGui::TextColored(ImVec4(c.r, c.g, c.b, 1), "%s'S TURN", playerName(whoseTurn).c_str());
+            ImGui::PopFont();
+        }
         ImGui::PushFont(hudFont, 15.0f);
         if (ImGui::ArrowButton("##longer", ImGuiDir_Left)) selectSlot(bagSlot - 1);
         ImGui::SameLine();
@@ -591,10 +918,16 @@ int main()
             ImGui::PushFont(hudFont, 22.0f);
             ImGui::TextColored(ImVec4(1, 0.85f, 0.2f, 1), "%s", upper(scoreName(game.strokes(), h.par)).c_str());
             ImGui::PopFont();
-            if (ImGui::Button(game.holeNumber() < game.holeCount() ? "Next hole (Enter)" : "Finish (Enter)"))
-                goToHole(true);
-            ImGui::SameLine();
-            if (ImGui::Button("Retry (R)")) goToHole(false);
+            if (!holeDone()) {
+                ImGui::Text("%s IS UP NEXT", playerName(1 - whoseTurn).c_str());  // two player: the other ball is still out
+            } else {
+                if (ImGui::Button(game.holeNumber() < game.holeCount() ? "Next hole (Enter)" : "Finish (Enter)"))
+                    pressNextHole();
+                if (playerCount == 1) {
+                    ImGui::SameLine();
+                    if (ImGui::Button("Retry (R)")) goToHole(false);
+                }
+            }
         } else if (game.state() == BallState::Rolling) {
             if (landed) ImGui::Text("CARRY %.0f YD", carryYd);
             else ImGui::Text("%s", wasAirborne ? "IN THE AIR..." : "ROLLING...");
@@ -613,7 +946,8 @@ int main()
             ImGui::TextDisabled("%.1f DEG %s", std::fabs(lastPathDeg), lastPathDeg >= 0 ? "RIGHT" : "LEFT");
             showTempo();
         } else {
-            ImGui::Text("Hold both mouse buttons, pull down, push up to swing");
+            if (myTurn()) ImGui::Text("Hold both mouse buttons, pull down, push up to swing");
+            else ImGui::Text("Waiting for %s to swing...", playerName(whoseTurn).c_str());
         }
         ImGui::PopFont();
         ImGui::End();
@@ -623,20 +957,50 @@ int main()
             ImGui::SetNextWindowPos(ImVec2(screen.x * 0.5f, screen.y * 0.4f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
             ImGui::Begin("##final", nullptr, hudFlags);
             ImGui::PushFont(hudFont, 24.0f);
-            ImGui::Text("FINAL   %s", playerName.c_str());
+            ImGui::Text("FINAL");
             ImGui::PopFont();
             ImGui::PushFont(hudFont, 16.0f);
-            int total = 0;
-            for (int i = 0; i < (int)game.scorecard().size(); ++i) {
-                ImGui::Text("HOLE %d   PAR %d   %d", i + 1, game.allHoles()[i].par, game.scorecard()[i]);
-                total += game.scorecard()[i];
+            // one row per hole and a total row; a column per player
+            int holes = (int)game.scorecard().size();
+            if (ImGui::BeginTable("##card", 2 + playerCount, ImGuiTableFlags_SizingFixedFit)) {
+                ImGui::TableSetupColumn("HOLE");
+                ImGui::TableSetupColumn("PAR");
+                for (int p = 0; p < playerCount; p++) ImGui::TableSetupColumn(playerName(p).c_str());
+                ImGui::TableHeadersRow();
+                for (int i = 0; i <= holes; ++i) {
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn();
+                    if (i < holes) ImGui::Text("%d", i + 1);
+                    else ImGui::Text("TOTAL");
+                    ImGui::TableNextColumn();
+                    ImGui::Text("%d", i < holes ? game.allHoles()[i].par : game.totalPar());
+                    for (int p = 0; p < playerCount; p++) {
+                        ImGui::TableNextColumn();
+                        const GolfGame& g = playerGame(p);
+                        if (i < holes) {
+                            ImGui::Text("%d", g.scorecard()[i]);
+                        } else {
+                            int total = 0;
+                            for (int s : g.scorecard()) total += s;
+                            ImGui::Text("%d  %s", total, toParText(scoreToPar(g)).c_str());
+                        }
+                    }
+                }
+                ImGui::EndTable();
             }
-            ImGui::Text("TOTAL %d   %s", total, toParText(total - game.totalPar()).c_str());
-            if (ImGui::Button("Play again")) {
-                courseDone = false;
-                game.restartCourse();
-                newHole();
+            if (playerCount == 2) {
+                int p1 = scoreToPar(playerGame(0)), p2 = scoreToPar(playerGame(1));
+                int winner = p1 < p2 ? 0 : 1;
+                const glm::vec4& c = playerColor[winner];
+                ImGui::PushFont(hudFont, 22.0f);
+                if (p1 == p2) ImGui::Text("IT'S A TIE");
+                else if (online && winner == me) ImGui::TextColored(ImVec4(c.r, c.g, c.b, 1), "YOU WIN!");
+                else ImGui::TextColored(ImVec4(c.r, c.g, c.b, 1), "%s WINS!", playerName(winner).c_str());
+                ImGui::PopFont();
             }
+            if (ImGui::Button("Play again")) pressPlayAgain();
+            ImGui::SameLine();
+            if (ImGui::Button("Main screen")) leaveRound("");
             ImGui::PopFont();
             ImGui::End();
         }
@@ -669,7 +1033,7 @@ int main()
         // Full power until you swing, then however far you've pulled back.
         // It shows the shot you're aiming at: a crooked push, tempo and club scatter
         // still move the real one.
-        if (game.state() == BallState::Ready && !courseDone) {
+        if (game.state() == BallState::Ready && !courseDone && switchTimer < 0.0f && myTurn()) {
             GolfGame sim = game;
             sim.hit(aimAngle, swinging ? std::max(power, 0.02f) : 1.0f);
             std::vector<glm::vec3> path;

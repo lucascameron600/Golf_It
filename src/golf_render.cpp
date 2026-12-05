@@ -327,7 +327,7 @@ void GolfRenderer::draw(const GolfGame& game, const glm::mat4& view, const glm::
 
     // ball
     float r = game.ballRadius();
-    drawSphere(game.ballPosition(), glm::vec3(r), glm::vec4(1.0f, 1.0f, 1.0f, 1.0f));
+    drawSphere(game.ballPosition(), glm::vec3(r), ballColor);
 
     // aim line: dots along the ground in the shot direction, longer and redder with more power
     if (showAim && game.state() == BallState::Ready) {

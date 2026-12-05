@@ -25,6 +25,8 @@ public:
               float aimAngle, float power, bool showAim);
     void cleanup();
 
+    glm::vec4 ballColor{1.0f, 1.0f, 1.0f, 1.0f};  // two player gives each player their own
+
     // extra shapes (used by the level editor for handles); call after draw()
     void drawSphere(glm::vec3 center, glm::vec3 scale, glm::vec4 color);
     void drawBox(glm::vec3 min, glm::vec3 max, glm::vec4 color);
