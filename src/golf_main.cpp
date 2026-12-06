@@ -107,6 +107,20 @@ static float tempoMultiplier(const SwingTuning& t, float tempo) {
     return std::min(t.maxPenalty, 1.0f + t.tempoPenalty * std::max(0.0f, off));
 }
 
+// Sunset on a hole: the sun low in the sky, `sunRight` radians right of the
+// line from the tee to the flag, and the ground lit from higher up and further
+// right (so it isn't too dark, and slopes still show)
+static void sunsetFor(Atmosphere& a, const Hole& h, float sunRight) {
+    glm::vec2 dir = glm::normalize(glm::vec2(h.cup.x - h.start.x, h.cup.z - h.start.z));
+    float heading = std::atan2(dir.x, -dir.y);  // like aimAngle: 0 = toward -z
+    auto skyDir = [&](float turn, float upDeg) {
+        float up = glm::radians(upDeg);
+        return glm::vec3(std::sin(heading + turn) * std::cos(up), std::sin(up), -std::cos(heading + turn) * std::cos(up));
+    };
+    a.sunDir = skyDir(sunRight, 5.0f);
+    a.lightDir = skyDir(1.0f, 38.0f);
+}
+
 int main()
 {
     Render render;
@@ -202,6 +216,10 @@ int main()
     std::vector<glm::vec3> tracer;
     glm::vec3 shotStart(0.0f), landing(0.0f);
     bool landed = false, wasAirborne = false;
+
+    // the sunset sky, haze and trees during a round (Settings can turn them off on a slow computer)
+    bool scenery = true;
+    golfRenderer.atmosphere.haze = 0.0011f;  // lighter than the main screen's, so a far green stays clear
 
     float aimAngle = game.hole().startAim;
     float power = 0.0f;        // 0..1, set by how far the swing pulls back
@@ -459,16 +477,9 @@ int main()
         glm::vec2 at = tee - dir * 50.0f + dir * (length * 0.7f * u);
         glm::vec3 eye(at.x, std::max(showcase.groundHeight(at.x, at.y), h.start.y) + 24.0f - 6.0f * u, at.y);
 
-        // low sun a little right of the flag, so the green sits in its glow; the
-        // ground's light comes from higher and further right so it isn't too dark
-        Atmosphere& a = showcaseRenderer.atmosphere;
-        float yaw = std::atan2(dir.x, -dir.y);  // like aimAngle: 0 = toward -z
-        auto skyDir = [](float heading, float up) {  // heading like aimAngle; up = radians above the horizon
-            return glm::vec3(std::sin(heading) * std::cos(up), std::sin(up), -std::cos(heading) * std::cos(up));
-        };
-        a.sunDir = skyDir(yaw + 0.25f, glm::radians(5.0f));
-        a.lightDir = skyDir(yaw + 1.0f, glm::radians(38.0f));
-        a.cloudDrift = holeTime * 4.0f;
+        // the sun just right of the flag, so the green sits in its glow
+        sunsetFor(showcaseRenderer.atmosphere, h, 0.25f);
+        showcaseRenderer.atmosphere.cloudDrift = holeTime * 4.0f;
         return glm::lookAt(eye, h.cup + glm::vec3(0.0f, 6.0f, 0.0f), glm::vec3(0, 1, 0));
     };
 
@@ -1011,10 +1022,13 @@ int main()
         // follow the ball smoothly instead of snapping
         camTarget += (game.ballPosition() - camTarget) * std::min(1.0f, 6.0f * dt);
         glm::mat4 view;
+        Atmosphere& air = golfRenderer.atmosphere;
         if (freeView) {
             view = glm::lookAt(freePos, freePos + freeForward(), glm::vec3(0, 1, 0));
+            air.clearRadius = 5.0f;  // fly through trees without a face full of leaves
         } else if (glfwGetKey(window, GLFW_KEY_C) == GLFW_PRESS) {
             view = overviewCamera(0.0f);  // look down at the middle of the hole
+            air.clearRadius = 0.0f;
         } else {
             glm::vec3 eye = camTarget - aimDir * camDistance + glm::vec3(0, camHeight, 0);
             // don't let the camera sink into a hill behind the ball
@@ -1024,9 +1038,16 @@ int main()
             glm::vec3 lookAt = camTarget + aimDir * 30.0f;
             lookAt.y = std::max(camTarget.y, game.groundHeight(lookAt.x, lookAt.z));
             view = glm::lookAt(eye, lookAt, glm::vec3(0, 1, 0));
+            // no tree between the camera and the ball (or just past it), even
+            // when the ball sits at the edge of the rough with the camera in the woods
+            air.clearRadius = glm::length(eye - camTarget) + 3.0f;
         }
         lastView = view;
-        glm::mat4 projection = glm::perspective(glm::radians(60.0f), (float)fbW / fbH, 0.1f, 1500.0f);
+        // far enough to reach the horizon, where the haze has swallowed the land
+        glm::mat4 projection = glm::perspective(glm::radians(60.0f), (float)fbW / fbH, 0.1f, 3000.0f);
+        air.on = scenery;
+        sunsetFor(air, game.hole(), 0.5f);              // a bit further right than the main screen's, clear of the shot
+        air.cloudDrift = 60.0f * std::sin(now * 0.01f);  // drifting slowly back and forth
 
         // ---------- draw ----------
         glViewport(0, 0, fbW, fbH);
@@ -1071,6 +1092,7 @@ int main()
             }
             ImGui::EndCombo();
         }
+        ImGui::Checkbox("Sunset sky and trees", &scenery);
         if (game.launchAngle > 0.0f)
             ImGui::Text("Full power: %.0f m/s at %.0f deg", game.maxHitSpeed, glm::degrees(game.launchAngle));
         else

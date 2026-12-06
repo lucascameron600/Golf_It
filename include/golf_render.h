@@ -14,9 +14,9 @@ struct Mesh {
     void release();
 };
 
-// The main screen's look: a sunset sky with the sun in it, haze that fades the
-// distance into the horizon, warm light, and trees and clouds around the hole.
-// Off by default, so a round looks exactly as before; the main screen turns it on.
+// The sunset look: a sky with the sun in it, haze that fades the distance into
+// the horizon, warm light, and trees and clouds around the hole. Off by default
+// (the level editor keeps the plain look); the main screen and rounds turn it on.
 struct Atmosphere {
     bool on = false;
     glm::vec3 sunDir{0.0f, 0.2f, -1.0f};       // where the sun sits in the sky (normalized when drawn)
@@ -27,6 +27,8 @@ struct Atmosphere {
     glm::vec3 lightTint{1.0f, 0.92f, 0.80f};   // golden light on the ground
     float haze = 0.0016f;                      // bigger = the distance fades sooner
     float cloudDrift = 0.0f;                   // meters the clouds have blown sideways
+    float clearRadius = 0.0f;                  // trees closer than this to the camera aren't drawn,
+                                               // so one can never hide the ball (0 = draw them all)
 };
 
 // Draws the golf course, ball and aim line. The ground of each hole is built
@@ -41,7 +43,7 @@ public:
     void cleanup();
 
     glm::vec4 ballColor{1.0f, 1.0f, 1.0f, 1.0f};  // two player gives each player their own
-    Atmosphere atmosphere;                         // sky, haze and scenery (main screen only)
+    Atmosphere atmosphere;                         // sky, haze and scenery
 
     // extra shapes (used by the level editor for handles); call after draw()
     void drawSphere(glm::vec3 center, glm::vec3 scale, glm::vec4 color);
@@ -56,6 +58,7 @@ private:
     GLuint shader = 0;
     GLint modelLoc = -1, colorLoc = -1;
     GLint lightDirLoc = -1, lightTintLoc = -1, eyeLoc = -1, hazeColorLoc = -1, hazeLoc = -1, sunDirLoc = -1, sunColorLoc = -1;
+    GLint clearRadiusLoc = -1;
     Mesh sphere, cube;
     Mesh greenLight, greenDark, puttingGreen, rough, walls;  // rebuilt for each hole
     Mesh roughInPlay, sand;  // the playable band of rough, and the bunkers
@@ -66,6 +69,7 @@ private:
     Mesh skyTriangle;
     // scenery (only drawn with the atmosphere on): flat land out to the horizon,
     // low-poly trees in the out of bounds, and clouds. Rebuilt for each hole.
+    // Only for looks: the ball goes straight through all of it.
     Mesh farGround, trunks, leaves[3], clouds;
     int sceneryVersion = -1;
 };

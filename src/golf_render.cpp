@@ -49,14 +49,22 @@ uniform vec3 hazeColor;
 uniform float haze;
 uniform vec3 sunDir;
 uniform vec3 sunColor;
+uniform float clearRadius;
 void main()
 {
     vec3 normal = normalize(cross(dFdx(worldPos), dFdy(worldPos)));
+    vec3 toPixel = worldPos - eyePos;
+    float dist = length(toPixel);
+    // (trees) nothing this close to the camera, so a tree can't block the view.
+    // The last 3 m thin out in a speckle rather than ending in a hard edge
+    if (dist < clearRadius) {
+        float speckle = fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453);
+        if (speckle < (clearRadius - dist) / 3.0) discard;
+    }
     float light = 0.45 + 0.55 * max(dot(normal, lightDir), 0.0);
     vec3 color = inputColor.rgb * light * lightTint;
-    vec3 toPixel = worldPos - eyePos;
-    float d = length(toPixel) * haze;
-    vec3 hazeHere = hazeColor + sunColor * pow(max(dot(toPixel / max(length(toPixel), 0.001), sunDir), 0.0), 6.0) * 0.35;
+    float d = dist * haze;
+    vec3 hazeHere = hazeColor + sunColor * pow(max(dot(toPixel / max(dist, 0.001), sunDir), 0.0), 6.0) * 0.35;
     color = mix(color, hazeHere, 1.0 - exp(-d * d));
     FragColor = vec4(color, inputColor.a);
 }
@@ -235,6 +243,7 @@ bool GolfRenderer::init() {
     hazeLoc = glGetUniformLocation(shader, "haze");
     sunDirLoc = glGetUniformLocation(shader, "sunDir");
     sunColorLoc = glGetUniformLocation(shader, "sunColor");
+    clearRadiusLoc = glGetUniformLocation(shader, "clearRadius");
 
     skyShader = link(skyVertexSrc, skyFragmentSrc);
     skyTriangle.upload({ -1.0f, -1.0f, 0.0f,  3.0f, -1.0f, 0.0f,  -1.0f, 3.0f, 0.0f });
@@ -518,9 +527,16 @@ void GolfRenderer::draw(const GolfGame& game, const glm::mat4& view, const glm::
     glUniform1f(hazeLoc, a.on ? a.haze : 0.0f);
     glUniform3fv(sunDirLoc, 1, glm::value_ptr(sunDir));
     glUniform3fv(sunColorLoc, 1, glm::value_ptr(a.sunColor));
+    glUniform1f(clearRadiusLoc, 0.0f);
 
     const Hole& h = game.hole();
-    if (a.on) drawMesh(farGround, glm::vec4(0.20f, 0.45f, 0.18f, 1.0f));
+    if (a.on) {
+        // the land out to the horizon sits under everything else, so it doesn't
+        // write depth: then it can never flicker through the rough far away
+        glDepthMask(GL_FALSE);
+        drawMesh(farGround, glm::vec4(0.20f, 0.45f, 0.18f, 1.0f));
+        glDepthMask(GL_TRUE);
+    }
     drawMesh(rough,      glm::vec4(0.20f, 0.45f, 0.18f, 1.0f));
     drawMesh(roughInPlay, glm::vec4(0.25f, 0.55f, 0.21f, 1.0f));  // between the out of bounds and the fairway
     drawMesh(greenLight, glm::vec4(0.38f, 0.78f, 0.32f, 1.0f));
@@ -545,10 +561,12 @@ void GolfRenderer::draw(const GolfGame& game, const glm::mat4& view, const glm::
     drawBox(c + glm::vec3(0.06f, 3.2f, -0.03f), c + glm::vec3(1.6f, 4.0f, 0.03f), glm::vec4(0.9f, 0.1f, 0.1f, 1));
 
     if (a.on) {
+        glUniform1f(clearRadiusLoc, a.clearRadius);
         drawMesh(trunks,    glm::vec4(0.33f, 0.22f, 0.14f, 1.0f));
         drawMesh(leaves[0], glm::vec4(0.10f, 0.27f, 0.14f, 1.0f));  // pines, and the darkest broadleaf
         drawMesh(leaves[1], glm::vec4(0.16f, 0.36f, 0.15f, 1.0f));
         drawMesh(leaves[2], glm::vec4(0.24f, 0.43f, 0.16f, 1.0f));
+        glUniform1f(clearRadiusLoc, 0.0f);
         // clouds are far away, so they get less haze or they'd vanish into the sky.
         // Brighter than white so even their shaded sides stay a soft peach, not grey
         glUniform1f(hazeLoc, a.haze * 0.35f);
@@ -558,6 +576,14 @@ void GolfRenderer::draw(const GolfGame& game, const glm::mat4& view, const glm::
 
     // ball
     float r = game.ballRadius();
+    if (a.on) {
+        // the low sun would light the ball from behind and leave it a dull grey,
+        // so the ball (and anything drawn after draw(), like the tee peg and the
+        // other player's ball) is lit from the camera's side and stays bright
+        glm::vec3 front = glm::normalize(eye - game.ballPosition() + glm::vec3(0.0f, 2.0f, 0.0f));
+        glUniform3fv(lightDirLoc, 1, glm::value_ptr(front));
+        glUniform3fv(lightTintLoc, 1, glm::value_ptr(glm::vec3(1.0f)));
+    }
     drawSphere(game.ballPosition(), glm::vec3(r), ballColor);
 
     // aim line: dots along the ground in the shot direction, longer and redder with more power
