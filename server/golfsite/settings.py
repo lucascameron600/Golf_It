@@ -12,9 +12,13 @@ DEBUG = os.environ.get("DJANGO_DEBUG") == "1"
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", ".run.app"]
 
 INSTALLED_APPS = [
+    "django.contrib.auth",
+    "django.contrib.contenttypes",
     "django.contrib.staticfiles",
     "game",
 ]
+
+AUTH_USER_MODEL = "game.User"
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
