@@ -33,7 +33,7 @@ all: golf editor
 $(TARGET): $(SRC)
 	$(CXX) $(CXXFLAGS) $(SRC) -o $(TARGET) $(LDFLAGS)
 
-golf: $(GOLF_SRC) ../include/golf.h ../include/golf_render.h ../include/clubs.h ../include/online.h
+golf: $(GOLF_SRC) ../include/golf.h ../include/golf_render.h ../include/clubs.h ../include/online.h ../include/accounts.h
 	$(CXX) $(CXXFLAGS) $(GOLF_SRC) -o golf $(LDFLAGS)
 
 # browser version (WebAssembly), built with Emscripten's em++. The website's Docker
@@ -50,7 +50,7 @@ WEB_FLAGS = -O2 -Wall -std=c++17 -I../web/include -I../include -I../libs/imgui -
     --preload-file ../data/pro_club_distances.csv@/data/pro_club_distances.csv \
     --preload-file $(WEB_FONT)@$(WEB_FONT)
 
-web: $(WEB_SRC) ../include/golf.h ../include/golf_render.h ../include/clubs.h ../include/online.h
+web: $(WEB_SRC) ../include/golf.h ../include/golf_render.h ../include/clubs.h ../include/online.h ../include/accounts.h
 	mkdir -p ../web/build
 	em++ $(WEB_FLAGS) $(WEB_SRC) -o ../web/build/golf.js
 

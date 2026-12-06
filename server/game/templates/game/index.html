@@ -7,11 +7,29 @@
   <link rel="stylesheet" href="{% static 'game/style.css' %}">
 </head>
 <body>
-  <h1>Golf It</h1>
-  <!-- the game draws here; right-click is blocked so the swing doesn't open a menu -->
-  <canvas id="canvas" width="1280" height="800" oncontextmenu="event.preventDefault()"></canvas>
-  <p id="status">Loading the course...</p>
-  <p id="ws">WebSocket: connecting...</p>
+  <!-- the backdrop: the same sunset as the game's main screen (style.css, hills.svg) -->
+  <div class="scenery" aria-hidden="true">
+    <div class="sun"></div>
+    <div class="cloud c1"></div>
+    <div class="cloud c2"></div>
+    <div class="cloud c3"></div>
+    <div class="hills"></div>
+  </div>
+
+  <header class="top">
+    <a class="brand" href="/"><span class="ball"></span>GOLF IT</a>
+    <span class="tagline">Full-size holes. Real pro yardages.</span>
+  </header>
+
+  <main>
+    <div class="frame">
+      <!-- the game draws here; right-click is blocked so the swing doesn't open a menu -->
+      <canvas id="canvas" width="1280" height="800" oncontextmenu="event.preventDefault()"></canvas>
+    </div>
+    <p id="status" class="status">Loading the course...</p>
+  </main>
+
+  <footer><span id="ws">WebSocket: connecting...</span></footer>
 
   <script>
     // settings for the game's loader (golf.js, made by Emscripten)
