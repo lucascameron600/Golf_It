@@ -79,6 +79,10 @@ body {
   vertical-align: middle; background: var(--gold); border-radius: 2px;
 }
 
+/* who's logged in, on the right of the header */
+.account { margin-left: auto; display: flex; gap: 16px; font-size: 0.95rem; font-weight: 700; }
+.account a { color: var(--gold); text-decoration: none; }
+
 /* ---------- the game ---------- */
 main { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 0 16px; }
 

@@ -38,6 +38,7 @@ ASGI_APPLICATION = "golfsite.asgi.application"
 TEMPLATES = [{
     "BACKEND": "django.template.backends.django.DjangoTemplates",
     "APP_DIRS": True,  # looks in game/templates/
+    "OPTIONS": {"context_processors": ["django.template.context_processors.request"]},  # pages can use request.user
 }]
 
 DATABASES = {
