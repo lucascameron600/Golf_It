@@ -18,3 +18,12 @@ class JoinForm(forms.ModelForm):
 class LoginForm(forms.Form):
     username = forms.CharField()
     password = forms.CharField(widget=forms.PasswordInput())
+
+
+class AccountForm(forms.ModelForm):
+    class Meta():
+        model = User
+        fields = ('first_name', 'last_name', 'username', 'email')
+        help_texts = {
+            'username': None
+        }

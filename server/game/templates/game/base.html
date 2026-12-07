@@ -21,7 +21,7 @@
     <span class="tagline">Full-size holes. Real pro yardages.</span>
     <nav class="account">
       {% if request.user.is_authenticated %}
-        <span>{{ request.user.username }}</span> <a href="/logout/">Log out</a>
+        <a href="/account/">{{ request.user.username }}</a> <a href="/logout/">Log out</a>
       {% else %}
         <a href="/login/">Log in</a> <a href="/join/">Join</a>
       {% endif %}

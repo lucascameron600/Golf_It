@@ -129,8 +129,20 @@ canvas {
 }
 .panel button:hover { background: #36b548; }
 .panel .errorlist { margin: 0 0 8px; padding: 0; list-style: none; color: #ff8a80; font-size: 0.85rem; }
+.panel .helptext { display: block; margin-top: 6px; font-size: 0.78rem; color: var(--faint); }
 .panel .switch { margin: 16px 0 0; font-size: 0.9rem; color: var(--muted); text-align: center; }
 .panel a { color: var(--gold); }
+/* the account page: wider, with the record and friend code on top */
+.panel.wide { width: min(520px, calc(100vw - 32px)); }
+.panel h2 { margin: 26px 0 12px; font-size: 0.95rem; font-weight: 800; letter-spacing: 0.08em; color: var(--gold); }
+.stats { display: flex; gap: 10px; }
+.stats div {
+  flex: 1; padding: 12px 0; border-radius: 8px; text-align: center;
+  background: rgba(255, 255, 255, 0.06); font-size: 0.72rem; font-weight: 700; color: var(--muted); letter-spacing: 0.08em;
+}
+.stats b { display: block; font-size: 1.6rem; color: #fff; }
+.code { margin: 14px 0 0; font-size: 0.8rem; font-weight: 700; color: var(--muted); letter-spacing: 0.08em; }
+.code b { margin-left: 10px; font-size: 1.3rem; color: var(--gold); letter-spacing: 0.12em; }
 
 footer { margin-top: auto; padding: 18px 16px 14px; font-size: 0.78rem; color: var(--faint); }
 
