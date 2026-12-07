@@ -1,0 +1,1153 @@
+diff --git a/include/accounts.h b/include/accounts.h
+new file mode 100644
+index 0000000..533480e
+--- /dev/null
++++ b/include/accounts.h
+@@ -0,0 +1,43 @@
++#ifndef ACCOUNTS_H
++#define ACCOUNTS_H
++#include <string>
++#include <vector>
++
++// Templates for the main screen's LEADERBOARD and FRIENDS pages.
++//
++// Both pages are already laid out in golf_main.cpp (menuPage 3 and 4). Until
++// players can make accounts, signedIn stays false: the pages show placeholder
++// rows and greyed-out buttons, and the main screen tags them SOON.
++//
++// To fill them in once account creation is set up:
++//   1. sign the player in and set signedIn, name and friendCode
++//   2. fill leaderboard[] and friends from the backend (golf_main.cpp keeps one
++//      Accounts called `accounts`; refresh it when a page opens)
++//   3. hook up the buttons marked "TODO(accounts)" in golf_main.cpp
++// Nothing else needs to change: the pages draw whatever is in these lists.
++
++struct LeaderboardRow {
++    std::string name;     // as it shows on the board
++    int toPar = 0;        // strokes over (+) or under (-) the course's par
++    int strokes = 0;      // total for the round
++    bool isYou = false;   // this player's own row, highlighted
++};
++
++struct Friend {
++    std::string name;
++    bool online = false;
++    bool inRoom = false;   // already in a game, so no invite button
++    std::string lastSeen;  // shown when offline, e.g. "2 days ago"
++};
++
++struct Accounts {
++    bool signedIn = false;
++    std::string name;        // the signed-in player
++    std::string friendCode;  // what a friend types to add this player
++    // the leaderboard's tabs, best round first:
++    // 0 = everyone, 1 = friends, 2 = this player's own best rounds
++    std::vector<LeaderboardRow> leaderboard[3];
++    std::vector<Friend> friends;
++};
++
++#endif
+diff --git a/include/golf_render.h b/include/golf_render.h
+index 6866c64..6a2d420 100644
+--- a/include/golf_render.h
++++ b/include/golf_render.h
+@@ -14,6 +14,21 @@ struct Mesh {
+     void release();
+ };
+ 
++// The main screen's look: a sunset sky with the sun in it, haze that fades the
++// distance into the horizon, warm light, and trees and clouds around the hole.
++// Off by default, so a round looks exactly as before; the main screen turns it on.
++struct Atmosphere {
++    bool on = false;
++    glm::vec3 sunDir{0.0f, 0.2f, -1.0f};       // where the sun sits in the sky (normalized when drawn)
++    glm::vec3 lightDir{0.0f, 1.0f, -1.0f};     // where the ground's light comes from (higher than the sun, so it isn't dark)
++    glm::vec3 zenith{0.08f, 0.17f, 0.42f};     // sky straight up
++    glm::vec3 horizon{0.99f, 0.70f, 0.47f};    // sky at the horizon, and the color of the haze
++    glm::vec3 sunColor{1.0f, 0.78f, 0.50f};    // the sun and its glow
++    glm::vec3 lightTint{1.0f, 0.92f, 0.80f};   // golden light on the ground
++    float haze = 0.0016f;                      // bigger = the distance fades sooner
++    float cloudDrift = 0.0f;                   // meters the clouds have blown sideways
++};
++
+ // Draws the golf course, ball and aim line. The ground of each hole is built
+ // into meshes once when the hole loads (it can have hills, so it's a grid of
+ // triangles following the hole's height function). The ball, bumpers and cup
+@@ -26,6 +41,7 @@ public:
+     void cleanup();
+ 
+     glm::vec4 ballColor{1.0f, 1.0f, 1.0f, 1.0f};  // two player gives each player their own
++    Atmosphere atmosphere;                         // sky, haze and scenery (main screen only)
+ 
+     // extra shapes (used by the level editor for handles); call after draw()
+     void drawSphere(glm::vec3 center, glm::vec3 scale, glm::vec4 color);
+@@ -33,14 +49,25 @@ public:
+ 
+ private:
+     void buildHole(const GolfGame& game);
+-    void drawMesh(const Mesh& mesh, glm::vec4 color);
++    void buildScenery(const GolfGame& game);
++    void drawSky(const glm::mat4& view, const glm::mat4& projection);
++    void drawMesh(const Mesh& mesh, glm::vec4 color, glm::vec3 offset = glm::vec3(0.0f));
+ 
+     GLuint shader = 0;
+     GLint modelLoc = -1, colorLoc = -1;
++    GLint lightDirLoc = -1, lightTintLoc = -1, eyeLoc = -1, hazeColorLoc = -1, hazeLoc = -1, sunDirLoc = -1, sunColorLoc = -1;
+     Mesh sphere, cube;
+     Mesh greenLight, greenDark, puttingGreen, rough, walls;  // rebuilt for each hole
+     Mesh roughInPlay, sand;  // the playable band of rough, and the bunkers
+     int builtVersion = -1;  // which version of the hole the meshes were built for
++
++    // sky: one triangle that covers the screen, colored per pixel by which way it looks
++    GLuint skyShader = 0;
++    Mesh skyTriangle;
++    // scenery (only drawn with the atmosphere on): flat land out to the horizon,
++    // low-poly trees in the out of bounds, and clouds. Rebuilt for each hole.
++    Mesh farGround, trunks, leaves[3], clouds;
++    int sceneryVersion = -1;
+ };
+ 
+ #endif
+diff --git a/server/game/static/game/hills.svg b/server/game/static/game/hills.svg
+new file mode 100644
+index 0000000..1095061
+--- /dev/null
++++ b/server/game/static/game/hills.svg
+@@ -0,0 +1,15 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 320" preserveAspectRatio="none">
++  <!-- the bottom of the page: a far ridge in the haze, a line of trees, and a near hill.
++       Made to match the game's sunset main screen. Both ends line up, so it tiles sideways. -->
++  <defs>
++    <linearGradient id="haze" x1="0" y1="0" x2="0" y2="1">
++      <stop offset="0" stop-color="#f4a36c" stop-opacity="0"/>
++      <stop offset="1" stop-color="#f4a36c" stop-opacity="0.55"/>
++    </linearGradient>
++  </defs>
++  <path fill="#6b4a6e" fill-opacity="0.75" d="M0 320L0 190C140 160 260 150 380 168S620 205 760 182S1040 130 1180 150S1360 196 1440 190L1440 320Z"/>
++  <rect y="140" width="1440" height="120" fill="url(#haze)"/>
++  <path fill="#2a3a2c" d="M0 320L0 262L0 262L10 212L21 262L16 254A13 13 0 0 1 41 254L41 262L39 262L47 192L55 262L51 250A17 17 0 0 1 84 250L84 262L75 255A21 21 0 0 1 117 255L117 262L112 244A13 13 0 0 1 137 244L137 262L133 262L141 196L148 262L144 253A21 21 0 0 1 185 253L185 262L182 262L194 210L206 262L203 253A13 13 0 0 1 229 253L229 262L223 250A16 16 0 0 1 255 250L255 262L248 262L257 213L267 262L262 253A21 21 0 0 1 304 253L304 262L301 255A22 22 0 0 1 345 255L345 262L334 251A22 22 0 0 1 377 251L377 262L370 244A14 14 0 0 1 399 244L399 262L394 262L401 197L409 262L407 262L419 211L431 262L422 262L433 196L445 262L435 244A12 12 0 0 1 460 244L460 262L454 257A22 22 0 0 1 498 257L498 262L496 262L503 205L511 262L504 262L513 204L523 262L515 262L528 214L540 262L537 251A16 16 0 0 1 569 251L569 262L563 252A18 18 0 0 1 599 252L599 262L594 253A17 17 0 0 1 628 253L628 262L624 262L633 193L642 262L637 262L644 211L651 262L647 262L658 204L669 262L660 249A17 17 0 0 1 693 249L693 262L686 261A19 19 0 0 1 725 261L725 262L714 260A22 22 0 0 1 757 260L757 262L749 252A15 15 0 0 1 779 252L779 262L773 262L783 214L794 262L787 246A12 12 0 0 1 812 246L812 262L809 262L817 198L825 262L819 262L829 202L838 262L830 262L839 197L849 262L843 251A14 14 0 0 1 871 251L871 262L867 255A17 17 0 0 1 900 255L900 262L891 262L899 198L907 262L905 262L913 198L922 262L918 256A15 15 0 0 1 949 256L949 262L942 252A15 15 0 0 1 971 252L971 262L966 262L975 195L985 262L977 262L990 196L1002 262L1000 262L1012 194L1025 262L1016 253A20 20 0 0 1 1056 253L1056 262L1049 262L1059 217L1068 262L1060 246A15 15 0 0 1 1090 246L1090 262L1081 248A19 19 0 0 1 1119 248L1119 262L1116 260A18 18 0 0 1 1152 260L1152 262L1148 262L1156 203L1165 262L1160 262L1173 204L1186 262L1177 262L1190 209L1202 262L1197 262L1206 207L1214 262L1211 262L1223 195L1235 262L1231 245A12 12 0 0 1 1255 245L1255 262L1253 262L1261 215L1270 262L1265 262L1275 199L1285 262L1276 262L1284 220L1292 262L1285 261A21 21 0 0 1 1326 261L1326 262L1319 262L1328 213L1337 262L1333 255A16 16 0 0 1 1364 255L1364 262L1357 262L1368 201L1378 262L1371 262L1379 212L1388 262L1384 247A16 16 0 0 1 1415 247L1415 262L1411 262L1420 208L1429 262L1425 262L1437 209L1448 262L1440 262L1451 222L1462 262L1440 262L1440 320Z"/>
++  <path fill="#15281c" d="M0 320L0 300L0 300L10 250L21 300L15 300L25 268L36 300L30 303A20 20 0 0 1 70 303L70 300L61 300L73 255L85 300L74 299A22 22 0 0 1 118 299L118 300L111 300L118 259L126 300L119 300L128 271L136 300L132 300L144 260L156 300L150 300L161 261L172 300L164 298A22 22 0 0 1 208 298L208 300L203 300L211 265L220 300L213 292A16 16 0 0 1 245 292L245 300L238 304A20 20 0 0 1 279 304L279 300L269 291A17 17 0 0 1 302 291L302 300L296 300L306 253L317 300L309 300L318 249L327 300L324 300L333 270L341 300L334 292A14 14 0 0 1 361 292L361 300L356 300L368 269L379 300L374 300L383 267L393 300L386 301A20 20 0 0 1 426 301L426 300L423 300L432 251L442 300L438 300L450 267L463 300L454 296A15 15 0 0 1 485 296L485 300L476 300L487 266L497 300L492 300L502 249L511 300L506 303A21 21 0 0 1 547 303L547 300L537 302A20 20 0 0 1 577 302L577 300L567 303A21 21 0 0 1 610 303L610 300L607 298A18 18 0 0 1 643 298L643 300L633 300L646 266L659 300L653 300L665 258L677 300L669 300L680 270L692 300L683 298A21 21 0 0 1 724 298L724 300L715 298A14 14 0 0 1 743 298L743 300L736 300L744 268L751 300L746 294A13 13 0 0 1 773 294L773 300L771 296A19 19 0 0 1 808 296L808 300L802 300L810 272L817 300L815 305A22 22 0 0 1 858 305L858 300L852 300L863 264L875 300L873 300L883 254L893 300L890 295A19 19 0 0 1 928 295L928 300L926 300L937 250L948 300L945 300L956 251L968 300L962 294A16 16 0 0 1 994 294L994 300L989 300L1000 248L1011 300L1008 293A16 16 0 0 1 1040 293L1040 300L1035 300L1047 270L1059 300L1054 300L1065 260L1075 300L1068 295A17 17 0 0 1 1102 295L1102 300L1099 300L1106 265L1113 300L1110 300L1118 250L1126 300L1123 300L1135 264L1148 300L1142 300L1152 253L1161 300L1159 294A16 16 0 0 1 1191 294L1191 300L1184 300L1194 252L1204 300L1200 303A22 22 0 0 1 1243 303L1243 300L1232 300L1241 267L1250 300L1244 298A17 17 0 0 1 1278 298L1278 300L1275 300A17 17 0 0 1 1308 300L1308 300L1299 289A12 12 0 0 1 1323 289L1323 300L1320 300L1331 272L1343 300L1334 300L1341 252L1348 300L1343 300L1350 257L1357 300L1353 294A19 19 0 0 1 1390 294L1390 300L1388 293A14 14 0 0 1 1416 293L1416 300L1409 300L1418 255L1428 300L1421 300L1430 255L1439 300L1434 300A20 20 0 0 1 1473 300L1473 300L1440 300L1440 320Z"/>
++  <path fill="#0d1d14" d="M0 320L0 292C220 276 420 300 700 296S1180 278 1440 292L1440 320Z"/>
++</svg>
+diff --git a/server/game/static/game/style.css b/server/game/static/game/style.css
+index 398ce40..520676f 100644
+--- a/server/game/static/game/style.css
++++ b/server/game/static/game/style.css
+@@ -1,9 +1,110 @@
+-body { margin: 0; min-height: 100vh; display: grid; place-content: center;
+-       justify-items: center; text-align: center; font-family: system-ui, sans-serif;
+-       background: #1f5f2e; color: #fff; }
+-h1 { font-size: 2rem; margin: 0.5rem 0; }
+-p { margin: 0.4rem 0; }
++/* The page around the game: the same sunset as the game's main screen, so
++   the canvas looks like a window onto the course instead of a box on green. */
++:root {
++  --navy: #0b1730;
++  --gold: #ffd133;
++  --muted: rgba(255, 255, 255, 0.65);
++  --faint: rgba(255, 255, 255, 0.35);
++}
++
++* { box-sizing: border-box; }
++
++body {
++  margin: 0;
++  min-height: 100vh;
++  display: flex;
++  flex-direction: column;
++  align-items: center;
++  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
++  color: #fff;
++  /* dusk at the top down to a warm horizon */
++  background: linear-gradient(180deg, #101d45 0%, #2c2f63 30%, #7a4f78 55%, #e48a6a 76%, #f7c58a 100%) fixed;
++  overflow-x: hidden;
++}
++
++/* ---------- the backdrop: sun, clouds and hills, behind everything ---------- */
++.scenery { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
++
++.sun {
++  position: absolute; left: 88%; bottom: 22vh;
++  width: 420px; height: 420px; margin: 0 0 -210px -210px; border-radius: 50%;
++  /* the disc, then a soft glow fading out around it */
++  background: radial-gradient(circle, #fff5d8 0 11%, rgba(255, 220, 160, 0.75) 12.5%, rgba(255, 180, 110, 0.35) 30%, rgba(255, 160, 100, 0) 70%);
++}
++
++/* soft low-poly-ish clouds: a pill with two puffs on top, drifting slowly across */
++.cloud {
++  position: absolute; left: -260px; width: 200px; height: 34px; border-radius: 34px;
++  background: rgba(255, 214, 196, 0.55);
++  animation: drift 140s linear infinite;
++}
++.cloud::before, .cloud::after { content: ""; position: absolute; background: inherit; border-radius: 50%; }
++.cloud::before { width: 80px; height: 64px; left: 34px; top: -36px; }
++.cloud::after  { width: 64px; height: 50px; left: 96px; top: -24px; }
++.cloud.c1 { top: 14vh; }
++.cloud.c2 { top: 26vh; transform: scale(0.7); animation-duration: 190s; animation-delay: -80s; opacity: 0.8; }
++.cloud.c3 { top: 8vh;  transform: scale(1.25); animation-duration: 240s; animation-delay: -170s; opacity: 0.6; }
++@keyframes drift { to { left: 110vw; } }
++
++.hills {
++  position: absolute; left: 0; right: 0; bottom: 0; height: 36vh;
++  background: url("hills.svg") left bottom / auto 100% repeat-x;  /* keeps the trees' shape on any width */
++}
++
++/* ---------- header ---------- */
++.top {
++  width: 100%; max-width: 1312px; padding: 18px 16px 14px;
++  display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap;
++}
++.brand {
++  display: inline-flex; align-items: center; gap: 12px;
++  font-size: 1.9rem; font-weight: 800; letter-spacing: 0.02em;
++  color: #fff; text-decoration: none;
++}
++/* the logo's golf ball */
++.brand .ball {
++  width: 30px; height: 30px; border-radius: 50%; flex: none; align-self: center;
++  background:
++    radial-gradient(circle at 38% 34%, #b9bfc9 0 2px, transparent 2.5px),
++    radial-gradient(circle at 60% 30%, #b9bfc9 0 2px, transparent 2.5px),
++    radial-gradient(circle at 30% 58%, #b9bfc9 0 2px, transparent 2.5px),
++    radial-gradient(circle at 54% 54%, #b9bfc9 0 2px, transparent 2.5px),
++    radial-gradient(circle at 70% 70%, #b9bfc9 0 2px, transparent 2.5px),
++    radial-gradient(circle at 35% 30%, #ffffff, #d9dde4 70%, #b8bec8);
++  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
++}
++.tagline { color: var(--muted); font-size: 0.95rem; font-weight: 600; }
++.tagline::before {
++  content: ""; display: inline-block; width: 28px; height: 3px; margin-right: 12px;
++  vertical-align: middle; background: var(--gold); border-radius: 2px;
++}
++
++/* ---------- the game ---------- */
++main { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 0 16px; }
++
++.frame {
++  border-radius: 14px; overflow: hidden; line-height: 0;
++  box-shadow: 0 30px 80px rgba(5, 10, 25, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.14);
++}
+ /* shrink the 1280x800 game to fit the window, keeping its shape */
+-canvas { display: block; max-width: 100vw; max-height: 80vh; width: auto; height: auto;
+-         background: #000; }
+-#ws { opacity: 0.7; font-size: 0.9rem; }
++canvas {
++  display: block; width: auto; height: auto;
++  max-width: calc(100vw - 32px); max-height: calc(100vh - 150px);
++  background: #000;
++}
++
++/* loading progress, then how to swing */
++.status {
++  margin: 0; padding: 8px 16px; border-radius: 999px;
++  background: rgba(11, 23, 48, 0.72); border: 1px solid rgba(255, 255, 255, 0.12);
++  font-size: 0.9rem; font-weight: 600; color: var(--muted);
++  backdrop-filter: blur(6px);
++}
++
++footer { margin-top: auto; padding: 18px 16px 14px; font-size: 0.78rem; color: var(--faint); }
++
++@media (prefers-reduced-motion: reduce) {
++  .cloud { animation: none; left: 12vw; }
++  .cloud.c2 { left: 48vw; }
++  .cloud.c3 { left: 70vw; }
++}
+diff --git a/server/game/templates/game/index.html b/server/game/templates/game/index.html
+index 0485dcd..ca2aa5d 100644
+--- a/server/game/templates/game/index.html
++++ b/server/game/templates/game/index.html
+@@ -7,11 +7,29 @@
+   <link rel="stylesheet" href="{% static 'game/style.css' %}">
+ </head>
+ <body>
+-  <h1>Golf It</h1>
+-  <!-- the game draws here; right-click is blocked so the swing doesn't open a menu -->
+-  <canvas id="canvas" width="1280" height="800" oncontextmenu="event.preventDefault()"></canvas>
+-  <p id="status">Loading the course...</p>
+-  <p id="ws">WebSocket: connecting...</p>
++  <!-- the backdrop: the same sunset as the game's main screen (style.css, hills.svg) -->
++  <div class="scenery" aria-hidden="true">
++    <div class="sun"></div>
++    <div class="cloud c1"></div>
++    <div class="cloud c2"></div>
++    <div class="cloud c3"></div>
++    <div class="hills"></div>
++  </div>
++
++  <header class="top">
++    <a class="brand" href="/"><span class="ball"></span>GOLF IT</a>
++    <span class="tagline">Full-size holes. Real pro yardages.</span>
++  </header>
++
++  <main>
++    <div class="frame">
++      <!-- the game draws here; right-click is blocked so the swing doesn't open a menu -->
++      <canvas id="canvas" width="1280" height="800" oncontextmenu="event.preventDefault()"></canvas>
++    </div>
++    <p id="status" class="status">Loading the course...</p>
++  </main>
++
++  <footer><span id="ws">WebSocket: connecting...</span></footer>
+ 
+   <script>
+     // settings for the game's loader (golf.js, made by Emscripten)
+diff --git a/src/Makefile b/src/Makefile
+index 99fd792..1a75024 100644
+--- a/src/Makefile
++++ b/src/Makefile
+@@ -33,7 +33,7 @@ all: golf editor
+ $(TARGET): $(SRC)
+ 	$(CXX) $(CXXFLAGS) $(SRC) -o $(TARGET) $(LDFLAGS)
+ 
+-golf: $(GOLF_SRC) ../include/golf.h ../include/golf_render.h ../include/clubs.h ../include/online.h
++golf: $(GOLF_SRC) ../include/golf.h ../include/golf_render.h ../include/clubs.h ../include/online.h ../include/accounts.h
+ 	$(CXX) $(CXXFLAGS) $(GOLF_SRC) -o golf $(LDFLAGS)
+ 
+ # browser version (WebAssembly), built with Emscripten's em++. The website's Docker
+@@ -50,7 +50,7 @@ WEB_FLAGS = -O2 -Wall -std=c++17 -I../web/include -I../include -I../libs/imgui -
+     --preload-file ../data/pro_club_distances.csv@/data/pro_club_distances.csv \
+     --preload-file $(WEB_FONT)@$(WEB_FONT)
+ 
+-web: $(WEB_SRC) ../include/golf.h ../include/golf_render.h ../include/clubs.h ../include/online.h
++web: $(WEB_SRC) ../include/golf.h ../include/golf_render.h ../include/clubs.h ../include/online.h ../include/accounts.h
+ 	mkdir -p ../web/build
+ 	em++ $(WEB_FLAGS) $(WEB_SRC) -o ../web/build/golf.js
+ 
+diff --git a/src/golf_main.cpp b/src/golf_main.cpp
+index 8724e05..02943e4 100644
+--- a/src/golf_main.cpp
++++ b/src/golf_main.cpp
+@@ -1,5 +1,6 @@
+ // Golf built on the physics sandbox.
+-// Starts on a main screen: Solo, or Two Player, where two people take turns
++// Starts on a main screen (a sunset flyover of the course behind the menu):
++// Solo, or Two Player, where two people take turns
+ // shot by shot. Two player is online in the browser version (one makes a room,
+ // the other joins with its code; see online.h), or both at one computer.
+ // Controls: A/D or Left/Right = aim,
+@@ -19,6 +20,7 @@
+ #include <random>
+ #include <string>
+ #include <cstring>
++#include <cfloat>
+ #include <glm/glm.hpp>
+ #include <glm/gtc/matrix_transform.hpp>
+ #include "render.h"
+@@ -26,6 +28,7 @@
+ #include "golf_render.h"
+ #include "clubs.h"
+ #include "online.h"
++#include "accounts.h"
+ #include "imgui.h"
+ #include "imgui_impl_glfw.h"
+ #include "imgui_impl_opengl3.h"
+@@ -138,7 +141,8 @@ int main()
+     // the other browser (see hitBall), which plays the same shot with the same
+     // physics, so both see the same thing and the turns change together.
+     bool onMenu = true;   // the main screen shows until a mode is picked
+-    int menuPage = 0;     // 0 = pick a mode, 1 = two player choices, 2 = in a room, waiting
++    int menuPage = 0;     // 0 = pick a mode, 1 = two player choices, 2 = in a room, waiting,
++                          // 3 = leaderboard, 4 = friends
+     std::string menuNote; // a line on the main screen: what's happening, or what went wrong
+     std::string roomCode; // online: the room we're in
+     char joinCode[5] = "";  // typed on the two player page
+@@ -427,96 +431,410 @@ int main()
+     };
+ 
+     // ---------- main screen ----------
+-    // the hole slowly turning behind a title and one button per mode
++    // Behind the menu, a TV-style flyover of each hole in turn at sunset: from
++    // behind the tee down toward the flag, fading through black between holes.
++    // It flies over its own copy of the course with its own renderer (sky,
++    // haze, trees and clouds on), so the round's game and meshes are untouched.
++    GolfGame showcase;
++    GolfRenderer showcaseRenderer;
++    if (!showcaseRenderer.init()) return 1;
++    showcaseRenderer.atmosphere.on = true;
++    const float flyoverTime = 14.0f, fadeTime = 1.2f;  // seconds per hole, and to fade in or out
++
++    // the camera for `now` seconds into the main screen. Also loads the hole and
++    // puts the sun in the sky; fade is how black the picture should be (0..1)
++    auto flyover = [&](float now, float& fade, float& holeTime) {
++        int lap = (int)(now / flyoverTime);
++        int index = lap % showcase.holeCount();
++        if (showcase.holeNumber() != index + 1) showcase.loadHole(index);
++        holeTime = now - lap * flyoverTime;
++        float u = holeTime / flyoverTime;
++        fade = std::clamp(std::max(1.0f - holeTime / fadeTime, (holeTime - (flyoverTime - fadeTime)) / fadeTime), 0.0f, 1.0f);
++
++        const Hole& h = showcase.hole();
++        glm::vec2 tee(h.start.x, h.start.z), cup(h.cup.x, h.cup.z);
++        glm::vec2 dir = glm::normalize(cup - tee);
++        float length = glm::length(cup - tee);
++        // from 50 m behind the tee, gliding 70% of the way toward the cup and dropping a little
++        glm::vec2 at = tee - dir * 50.0f + dir * (length * 0.7f * u);
++        glm::vec3 eye(at.x, std::max(showcase.groundHeight(at.x, at.y), h.start.y) + 24.0f - 6.0f * u, at.y);
++
++        // low sun a little right of the flag, so the green sits in its glow; the
++        // ground's light comes from higher and further right so it isn't too dark
++        Atmosphere& a = showcaseRenderer.atmosphere;
++        float yaw = std::atan2(dir.x, -dir.y);  // like aimAngle: 0 = toward -z
++        auto skyDir = [](float heading, float up) {  // heading like aimAngle; up = radians above the horizon
++            return glm::vec3(std::sin(heading) * std::cos(up), std::sin(up), -std::cos(heading) * std::cos(up));
++        };
++        a.sunDir = skyDir(yaw + 0.25f, glm::radians(5.0f));
++        a.lightDir = skyDir(yaw + 1.0f, glm::radians(38.0f));
++        a.cloudDrift = holeTime * 4.0f;
++        return glm::lookAt(eye, h.cup + glm::vec3(0.0f, 6.0f, 0.0f), glm::vec3(0, 1, 0));
++    };
++
++    // the LEADERBOARD and FRIENDS pages read from this; see accounts.h
++    Accounts accounts;
++    int boardTab = 0;           // leaderboard tab: 0 = world, 1 = friends, 2 = my rounds
++    char addFriendCode[9] = ""; // typed on the friends page
++
++    // tips along the bottom of the main screen, one per hole of the flyover
++    const char* tips[] = {
++        "Take three times as long going back as coming through.",
++        "Pull back farther for more power. The red mark is full power.",
++        "Lean the push left or right to start the ball that way.",
++        "Hold C for an overview of the hole.",
++        "Q and E change clubs. The game suggests one before each shot.",
++        "Press F to fly the camera around and read the hole.",
++    };
++    const int tipCount = (int)(sizeof(tips) / sizeof(tips[0]));
++
+     auto drawMainMenu = [&](float now) {
+         int fbW, fbH;
+         glfwGetFramebufferSize(window, &fbW, &fbH);
+         if (fbW == 0 || fbH == 0) return;  // minimized
+         glViewport(0, 0, fbW, fbH);
+-        glClearColor(0.55f, 0.78f, 0.95f, 1.0f); // sky
++        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+-        glm::mat4 projection = glm::perspective(glm::radians(60.0f), (float)fbW / fbH, 0.1f, 1500.0f);
+-        golfRenderer.ballColor = playerColor[0];
+-        golfRenderer.draw(game, overviewCamera(now * 0.1f), projection, aimAngle, 0.0f, false);
++        float fade, holeTime;
++        glm::mat4 view = flyover(now, fade, holeTime);
++        // near plane 1 m (nothing is closer up here) keeps the far-off land from flickering
++        glm::mat4 projection = glm::perspective(glm::radians(60.0f), (float)fbW / fbH, 1.0f, 4000.0f);
++        projection[2][0] = -0.3f;  // lens shift: slide the picture right, out from behind the menu
++        showcaseRenderer.draw(showcase, view, projection, showcase.hole().startAim, 0.0f, false);
+ 
+         ImGui_ImplOpenGL3_NewFrame();
+         ImGui_ImplGlfw_NewFrame();
+         ImGui::NewFrame();
+         const ImVec2 screen = ImGui::GetIO().DisplaySize;
+-        const float width = 320.0f;  // buttons and title share this width
+-        ImGui::SetNextWindowPos(ImVec2(screen.x * 0.5f, screen.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+-        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.04f, 0.09f, 0.20f, 0.90f));
+-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.52f, 0.24f, 1.0f));  // grass green
+-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.22f, 0.66f, 0.31f, 1.0f));
+-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.12f, 0.42f, 0.19f, 1.0f));
+-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(40, 30));
+-        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.0f);
++        ImFont* font = hudFont ? hudFont : ImGui::GetFont();
++        const float panelX = 64.0f, panelW = 380.0f;  // the menu column
++        const ImVec4 white(1, 1, 1, 1), muted(1, 1, 1, 0.62f), faint(1, 1, 1, 0.28f);
++        const ImVec4 gold(1.0f, 0.82f, 0.2f, 1.0f);
++        const ImVec4 navy(0.05f, 0.10f, 0.22f, 0.78f), navyHot(0.09f, 0.17f, 0.33f, 0.92f);
++        const ImVec4 green(0.16f, 0.52f, 0.24f, 1.0f), greenHot(0.22f, 0.64f, 0.31f, 1.0f), greenDown(0.12f, 0.42f, 0.19f, 1.0f);
++        auto col = [](const ImVec4& c, float alpha = 1.0f) { return ImGui::GetColorU32(ImVec4(c.x, c.y, c.z, c.w * alpha)); };
++
++        // under the menu: the fade between holes, a dark band down the left so
++        // the menu reads on any picture, and a darker strip along the bottom
++        ImDrawList* bg = ImGui::GetBackgroundDrawList();
++        if (fade > 0.0f) bg->AddRectFilled(ImVec2(0, 0), screen, IM_COL32(0, 0, 0, (int)(fade * 255)));
++        const ImU32 shade = IM_COL32(5, 12, 28, 215), noShade = IM_COL32(5, 12, 28, 0);
++        float solidTo = panelX + panelW - 40.0f, fadeTo = panelX + panelW + 260.0f;
++        bg->AddRectFilled(ImVec2(0, 0), ImVec2(solidTo, screen.y), shade);
++        bg->AddRectFilledMultiColor(ImVec2(solidTo, 0), ImVec2(fadeTo, screen.y), shade, noShade, noShade, shade);
++        bg->AddRectFilledMultiColor(ImVec2(0, screen.y - 150), screen, IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0),
++                                    IM_COL32(0, 0, 0, 150), IM_COL32(0, 0, 0, 150));
++
++        // TV-style caption for the hole on screen (bottom right), in after the fade, out before the next
++        float captionIn = std::clamp(std::min((holeTime - 1.4f) / 0.6f, (flyoverTime - fadeTime - 0.4f - holeTime) / 0.6f), 0.0f, 1.0f);
++        if (captionIn > 0.0f) {
++            const Hole& h = showcase.hole();
++            char top[32];
++            std::snprintf(top, sizeof(top), "HOLE %d    PAR %d", showcase.holeNumber(), h.par);
++            ImVec2 topSize = font->CalcTextSizeA(26.0f, FLT_MAX, 0.0f, top);
++            ImVec2 nameSize = font->CalcTextSizeA(15.0f, FLT_MAX, 0.0f, h.name.c_str());
++            float w = std::max(topSize.x, nameSize.x) + 40.0f, slide = (1.0f - captionIn) * 24.0f;
++            ImVec2 p(screen.x - 40.0f - w + slide, screen.y - 112.0f);
++            bg->AddRectFilled(p, ImVec2(p.x + w, p.y + 72), col(ImVec4(0.04f, 0.09f, 0.20f, 0.88f), captionIn), 3.0f);
++            bg->AddRectFilled(p, ImVec2(p.x + 5, p.y + 72), col(gold, captionIn), 3.0f, ImDrawFlags_RoundCornersLeft);
++            bg->AddText(font, 26.0f, ImVec2(p.x + 22, p.y + 10), col(white, captionIn), top);
++            bg->AddText(font, 15.0f, ImVec2(p.x + 22, p.y + 44), col(muted, captionIn), h.name.c_str());
++        }
++        // a tip along the bottom left
++        int lap = (int)(now / flyoverTime);
++        bg->AddText(font, 14.0f, ImVec2(panelX, screen.y - 46), col(gold), "TIP");
++        bg->AddText(font, 14.0f, ImVec2(panelX + 36, screen.y - 46), col(muted), tips[lap % tipCount]);
++
++        // ----- the menu column -----
++        ImGui::SetNextWindowPos(ImVec2(panelX, screen.y * 0.5f), ImGuiCond_Always, ImVec2(0.0f, 0.5f));
++        ImGui::SetNextWindowSize(ImVec2(panelW, 0.0f));
++        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
++        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
++        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(10, 10));
+         ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f);
+-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(10, 14));
+-        ImGui::Begin("##menu", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
+-                                        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+-        auto centered = [&](const char* text) {
+-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (width - ImGui::CalcTextSize(text).x) * 0.5f);
+-            ImGui::Text("%s", text);
++        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(14, 12));
++        ImGui::PushStyleColor(ImGuiCol_FrameBg, navy);
++        ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, navyHot);
++        ImGui::PushStyleColor(ImGuiCol_FrameBgActive, navyHot);
++        ImGui::PushStyleColor(ImGuiCol_Button, green);
++        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, greenHot);
++        ImGui::PushStyleColor(ImGuiCol_ButtonActive, greenDown);
++        ImGui::Begin("##menu", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground |
++                                        ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove |
++                                        ImGuiWindowFlags_NoSavedSettings);
++        ImDrawList* dl = ImGui::GetWindowDrawList();
++
++        // a big menu button: a title, a line under it saying what it does, and an
++        // optional tag on the right (like SOON). Drawn by hand so it looks like a
++        // game menu rather than a settings panel. back = a smaller one with the
++        // arrow pointing left
++        auto menuButton = [&](const char* id, const char* title, const char* detail, bool primary,
++                              const char* tag = nullptr, bool back = false) {
++            ImVec2 size(panelW, detail ? 64.0f : 48.0f);
++            ImVec2 p = ImGui::GetCursorScreenPos();
++            bool clicked = ImGui::InvisibleButton(id, size);
++            bool hot = ImGui::IsItemHovered(), down = ImGui::IsItemActive();
++            ImVec2 end(p.x + size.x, p.y + size.y);
++            ImVec4 fill = primary ? (down ? greenDown : hot ? greenHot : green) : (down ? navy : hot ? navyHot : navy);
++            dl->AddRectFilled(p, end, col(fill), 6.0f);
++            dl->AddRect(p, end, col(ImVec4(1, 1, 1, hot ? 0.30f : 0.10f)), 6.0f);
++            if (hot) dl->AddRectFilled(p, ImVec2(p.x + 5, end.y), col(gold), 6.0f, ImDrawFlags_RoundCornersLeft);
++            float slide = hot ? 4.0f : 0.0f, textX = p.x + (back ? 44.0f : 22.0f) + slide;
++            dl->AddText(font, 22.0f, ImVec2(textX, p.y + (detail ? 10.0f : 13.0f)), col(white), title);
++            if (detail) dl->AddText(font, 14.0f, ImVec2(textX, p.y + 39.0f), col(muted), detail);
++            float ay = p.y + size.y * 0.5f;
++            ImU32 arrow = col(ImVec4(1, 1, 1, hot ? 0.95f : 0.40f));
++            if (back) {
++                float ax = p.x + 24.0f - slide * 0.5f;
++                dl->AddTriangleFilled(ImVec2(ax + 4, ay - 7), ImVec2(ax - 4, ay), ImVec2(ax + 4, ay + 7), arrow);
++            } else {
++                float ax = end.x - 24.0f + slide * 0.5f;
++                dl->AddTriangleFilled(ImVec2(ax - 4, ay - 7), ImVec2(ax + 4, ay), ImVec2(ax - 4, ay + 7), arrow);
++            }
++            if (tag) {  // just after the title
++                ImVec2 ts = font->CalcTextSizeA(12.0f, FLT_MAX, 0.0f, tag);
++                float titleY = p.y + (detail ? 10.0f : 13.0f), titleH = font->CalcTextSizeA(22.0f, FLT_MAX, 0.0f, title).y;
++                ImVec2 tp(textX + font->CalcTextSizeA(22.0f, FLT_MAX, 0.0f, title).x + 18.0f, titleY + (titleH - ts.y) * 0.5f);
++                dl->AddRect(ImVec2(tp.x - 8, tp.y - 4), ImVec2(tp.x + ts.x + 8, tp.y + ts.y + 4), col(gold, 0.8f), 20.0f, 0, 1.5f);
++                dl->AddText(font, 12.0f, tp, col(gold), tag);
++            }
++            return clicked;
+         };
+-        ImGui::PushFont(hudFont, 60.0f);
+-        centered("GOLF IT");
+-        ImGui::PopFont();
+-        ImGui::PushFont(hudFont, 24.0f);
+-        const ImVec2 big(width, 56), small(width, 44);
++        // a page's heading with a short gold rule under it
++        auto heading = [&](const char* title, float size) {
++            ImGui::PushFont(hudFont, size);
++            ImGui::TextUnformatted(title);
++            ImGui::PopFont();
++            ImVec2 p = ImGui::GetCursorScreenPos();
++            dl->AddRectFilled(ImVec2(p.x, p.y - 2), ImVec2(p.x + 56, p.y + 2), col(gold));
++            ImGui::Dummy(ImVec2(0, 10));
++        };
++        // a short line of small text
++        auto smallText = [&](const ImVec4& c, const char* text) {
++            ImGui::PushFont(hudFont, 15.0f);
++            ImGui::PushStyleColor(ImGuiCol_Text, c);
++            ImGui::TextWrapped("%s", text);
++            ImGui::PopStyleColor();
++            ImGui::PopFont();
++        };
++        // a grey bar standing in for a name or number that isn't there yet
++        auto ghostBar = [&](ImVec2 p, float w) {
++            dl->AddRectFilled(p, ImVec2(p.x + w, p.y + 10), col(ImVec4(1, 1, 1, 0.10f)), 5.0f);
++        };
++
+         if (menuPage == 0) {
+-            if (ImGui::Button("SOLO", big)) startRound(1);
+-            if (ImGui::Button("TWO PLAYER", big)) { menuPage = 1; menuNote.clear(); }
++            // logo: a golf ball, the name, a gold rule and a line about the game
++            ImVec2 p = ImGui::GetCursorScreenPos();
++            ImVec2 ball(p.x + 26, p.y + 40);
++            dl->AddCircleFilled(ball, 24.0f, col(white), 32);
++            dl->AddCircleFilled(ImVec2(ball.x + 4, ball.y + 4), 20.0f, col(ImVec4(0.86f, 0.88f, 0.92f, 1)), 32);
++            dl->AddCircleFilled(ImVec2(ball.x - 3, ball.y - 3), 18.0f, col(white), 32);
++            for (int i = 0; i < 7; i++) {  // dimples
++                float a = i * 0.9f, r = (i % 2) ? 9.0f : 14.0f;
++                dl->AddCircleFilled(ImVec2(ball.x + std::cos(a) * r, ball.y + std::sin(a) * r), 2.2f, col(ImVec4(0.72f, 0.75f, 0.80f, 1)), 8);
++            }
++            ImGui::Dummy(ImVec2(64, 80));
++            ImGui::SameLine(0, 6);
++            ImGui::PushFont(hudFont, 72.0f);
++            ImGui::TextUnformatted("GOLF IT");
++            ImGui::PopFont();
++            ImVec2 rule = ImGui::GetCursorScreenPos();
++            dl->AddRectFilled(ImVec2(rule.x, rule.y - 4), ImVec2(rule.x + 56, rule.y), col(gold));
++            ImGui::Dummy(ImVec2(0, 4));
++            smallText(muted, "Full-size holes. Real pro yardages.");
++            ImGui::Dummy(ImVec2(0, 18));
++
++            char soloDetail[48];
++            std::snprintf(soloDetail, sizeof(soloDetail), "%d holes  \xC2\xB7  Par %d", showcase.holeCount(), showcase.totalPar());
++            if (menuButton("##solo", "PLAY SOLO", soloDetail, true)) startRound(1);
++            if (menuButton("##two", "TWO PLAYER", online::available() ? "Online room or same computer" : "Take turns on this computer", false)) {
++                menuPage = 1;
++                menuNote.clear();
++            }
++            const char* soon = accounts.signedIn ? nullptr : "SOON";
++            if (menuButton("##board", "LEADERBOARD", "Best rounds, worldwide and with friends", false, soon)) {
++                menuPage = 3;
++                menuNote.clear();
++            }
++            if (menuButton("##friends", "FRIENDS", "Add friends and invite them to a room", false, soon)) {
++                menuPage = 4;
++                menuNote.clear();
++            }
+ #ifndef __EMSCRIPTEN__
+-            if (ImGui::Button("QUIT", small)) glfwSetWindowShouldClose(window, true);
++            if (menuButton("##quit", "QUIT", nullptr, false)) glfwSetWindowShouldClose(window, true);
+ #endif
+         } else if (menuPage == 1) {
+             // online: make a room and share its code, or type in someone's code
++            heading("TWO PLAYER", 40.0f);
+             ImGui::BeginDisabled(!online::available());
+-            if (ImGui::Button("CREATE ROOM", big)) {
++            if (menuButton("##create", "CREATE ROOM", "Get a code to send to a friend", true)) {
+                 roomCode.clear();
+                 menuNote = "Making a room...";
+                 menuPage = 2;
+                 online::connect("new");
+             }
+-            ImGui::SetNextItemWidth(width - 110);
++            ImGui::PushFont(hudFont, 22.0f);
++            ImGui::SetNextItemWidth(panelW - 130);
+             bool typedEnter = ImGui::InputTextWithHint("##code", "ROOM CODE", joinCode, sizeof(joinCode),
+                 ImGuiInputTextFlags_CharsUppercase | ImGuiInputTextFlags_CharsNoBlank | ImGuiInputTextFlags_EnterReturnsTrue);
+             ImGui::SameLine();
+             bool codeTyped = std::strlen(joinCode) == 4;
+             ImGui::BeginDisabled(!codeTyped);
+-            if ((ImGui::Button("JOIN", ImVec2(100, 0)) || typedEnter) && codeTyped) {
++            if ((ImGui::Button("JOIN", ImVec2(120, 0)) || typedEnter) && codeTyped) {
+                 roomCode.clear();
+                 menuNote = std::string("Joining ") + joinCode + "...";
+                 menuPage = 2;
+                 online::connect(joinCode);
+             }
+             ImGui::EndDisabled();
++            ImGui::PopFont();
+             ImGui::EndDisabled();
+-            if (ImGui::Button("SAME COMPUTER", small)) { online = false; startRound(2); }
+-            if (ImGui::Button("BACK", small)) { menuPage = 0; menuNote.clear(); }
+-        } else {
++            if (menuButton("##same", "SAME COMPUTER", "Pass the mouse back and forth", false)) { online = false; startRound(2); }
++            if (menuButton("##back", "BACK", nullptr, false, nullptr, true)) { menuPage = 0; menuNote.clear(); }
++        } else if (menuPage == 2) {
+             // in a room: show the code to share until the other player joins
++            heading("ROOM", 40.0f);
+             if (!roomCode.empty()) {
+-                ImGui::PushFont(hudFont, 15.0f);
+-                centered("ROOM CODE");
+-                ImGui::PopFont();
+-                ImGui::PushFont(hudFont, 64.0f);
+-                centered(roomCode.c_str());
++                smallText(muted, "Send this code to the other player:");
++                ImGui::PushFont(hudFont, 80.0f);
++                ImGui::TextColored(gold, "%s", roomCode.c_str());
+                 ImGui::PopFont();
+             }
+-            if (ImGui::Button("CANCEL", small)) { online::disconnect(); menuPage = 1; menuNote.clear(); }
++            if (menuButton("##cancel", "CANCEL", nullptr, false, nullptr, true)) { online::disconnect(); menuPage = 1; menuNote.clear(); }
++        } else if (menuPage == 3) {
++            // ----- LEADERBOARD (template: fills in from accounts.leaderboard, see accounts.h) -----
++            heading("LEADERBOARD", 40.0f);
++            // tabs
++            const char* tabNames[3] = { "WORLD", "FRIENDS", "MY ROUNDS" };
++            float tabW = (panelW - 20.0f) / 3.0f;
++            for (int t = 0; t < 3; t++) {
++                if (t > 0) ImGui::SameLine();
++                ImVec2 p = ImGui::GetCursorScreenPos();
++                ImGui::PushID(t);
++                if (ImGui::InvisibleButton("##tab", ImVec2(tabW, 34))) boardTab = t;
++                bool hot = ImGui::IsItemHovered();
++                ImGui::PopID();
++                bool on = boardTab == t;
++                ImVec2 ts = font->CalcTextSizeA(15.0f, FLT_MAX, 0.0f, tabNames[t]);
++                dl->AddText(font, 15.0f, ImVec2(p.x + (tabW - ts.x) * 0.5f, p.y + 6), col(on ? white : hot ? muted : faint), tabNames[t]);
++                dl->AddRectFilled(ImVec2(p.x, p.y + 30), ImVec2(p.x + tabW, p.y + 33), col(on ? gold : ImVec4(1, 1, 1, 0.12f)));
++            }
++            // column headings, then one row per player (or grey placeholders)
++            const float rowH = 36.0f;
++            float colName = 46.0f, colPar = panelW - 140.0f, colStrokes = panelW - 62.0f;
++            ImVec2 head = ImGui::GetCursorScreenPos();
++            dl->AddText(font, 12.0f, ImVec2(head.x + 14, head.y + 4), col(faint), "#");
++            dl->AddText(font, 12.0f, ImVec2(head.x + colName, head.y + 4), col(faint), "PLAYER");
++            dl->AddText(font, 12.0f, ImVec2(head.x + colPar, head.y + 4), col(faint), "TO PAR");
++            dl->AddText(font, 12.0f, ImVec2(head.x + colStrokes, head.y + 4), col(faint), "SHOTS");
++            ImGui::Dummy(ImVec2(panelW, 18));
++            const std::vector<LeaderboardRow>& rows = accounts.leaderboard[boardTab];
++            int shown = rows.empty() ? 6 : std::min((int)rows.size(), 8);
++            for (int i = 0; i < shown; i++) {
++                ImVec2 p = ImGui::GetCursorScreenPos();
++                bool you = !rows.empty() && rows[i].isYou;
++                dl->AddRectFilled(p, ImVec2(p.x + panelW, p.y + rowH - 4),
++                                  col(you ? ImVec4(1.0f, 0.82f, 0.2f, 0.16f) : ImVec4(0.05f, 0.10f, 0.22f, i % 2 ? 0.55f : 0.75f)), 4.0f);
++                char rank[8];
++                std::snprintf(rank, sizeof(rank), "%d", i + 1);
++                float ty = p.y + 8;
++                dl->AddText(font, 17.0f, ImVec2(p.x + 14, ty), col(i < 3 ? gold : muted, rows.empty() ? 0.4f : 1.0f), rank);
++                if (rows.empty()) {
++                    ghostBar(ImVec2(p.x + colName, ty + 4), 150.0f - (i * 37 % 60));
++                    ghostBar(ImVec2(p.x + colPar, ty + 4), 30.0f);
++                    ghostBar(ImVec2(p.x + colStrokes, ty + 4), 26.0f);
++                } else {
++                    const LeaderboardRow& r = rows[i];
++                    dl->AddText(font, 17.0f, ImVec2(p.x + colName, ty), col(white), r.name.c_str());
++                    ImVec4 parColor = r.toPar < 0 ? ImVec4(1.0f, 0.32f, 0.25f, 1) : r.toPar > 0 ? ImVec4(0.55f, 0.78f, 1.0f, 1) : white;
++                    dl->AddText(font, 17.0f, ImVec2(p.x + colPar, ty), col(parColor), toParText(r.toPar).c_str());
++                    char shots[8];
++                    std::snprintf(shots, sizeof(shots), "%d", r.strokes);
++                    dl->AddText(font, 17.0f, ImVec2(p.x + colStrokes, ty), col(muted), shots);
++                }
++                ImGui::Dummy(ImVec2(panelW, rowH - 10));  // item spacing adds the rest
++            }
++            ImGui::Dummy(ImVec2(0, 4));
++            if (!accounts.signedIn) {
++                smallText(muted, "Rounds go on the board once you have an account.");
++                ImGui::BeginDisabled();
++                menuButton("##signin", "SIGN IN", "Coming with accounts", true);  // TODO(accounts): open sign in / sign up
++                ImGui::EndDisabled();
++            }
++            if (menuButton("##back", "BACK", nullptr, false, nullptr, true)) menuPage = 0;
++        } else if (menuPage == 4) {
++            // ----- FRIENDS (template: fills in from accounts.friends, see accounts.h) -----
++            heading("FRIENDS", 40.0f);
++            // your own code, for friends to add you
++            ImVec2 p = ImGui::GetCursorScreenPos();
++            dl->AddRectFilled(p, ImVec2(p.x + panelW, p.y + 70), col(navy), 6.0f);
++            dl->AddText(font, 12.0f, ImVec2(p.x + 18, p.y + 12), col(faint), "YOUR FRIEND CODE");
++            if (accounts.signedIn) dl->AddText(font, 30.0f, ImVec2(p.x + 18, p.y + 30), col(gold), accounts.friendCode.c_str());
++            else for (int i = 0; i < 6; i++) ghostBar(ImVec2(p.x + 18 + i * 22.0f, p.y + 42), 16.0f);
++            ImGui::Dummy(ImVec2(panelW, 70));
++            // add someone by their code
++            ImGui::BeginDisabled(!accounts.signedIn);
++            ImGui::PushFont(hudFont, 22.0f);
++            ImGui::SetNextItemWidth(panelW - 130);
++            ImGui::InputTextWithHint("##addfriend", "FRIEND CODE", addFriendCode, sizeof(addFriendCode),
++                                     ImGuiInputTextFlags_CharsUppercase | ImGuiInputTextFlags_CharsNoBlank);
++            ImGui::SameLine();
++            if (ImGui::Button("ADD", ImVec2(120, 0))) {
++                // TODO(accounts): send a friend request to addFriendCode
++                addFriendCode[0] = '\0';
++            }
++            ImGui::PopFont();
++            ImGui::EndDisabled();
++            // the list: a dot for online, the name, and what they're up to (or placeholders)
++            ImGui::Dummy(ImVec2(0, 2));
++            int shown = accounts.friends.empty() ? 4 : std::min((int)accounts.friends.size(), 6);
++            for (int i = 0; i < shown; i++) {
++                ImVec2 r = ImGui::GetCursorScreenPos();
++                dl->AddRectFilled(r, ImVec2(r.x + panelW, r.y + 52), col(navy, i % 2 ? 0.7f : 1.0f), 6.0f);
++                ImVec2 face(r.x + 28, r.y + 26);
++                if (accounts.friends.empty()) {
++                    dl->AddCircleFilled(face, 15.0f, col(ImVec4(1, 1, 1, 0.10f)), 24);
++                    ghostBar(ImVec2(r.x + 56, r.y + 14), 130.0f - (i * 29 % 50));
++                    ghostBar(ImVec2(r.x + 56, r.y + 32), 70.0f);
++                } else {
++                    const Friend& f = accounts.friends[i];
++                    char initial[2] = { f.name.empty() ? '?' : (char)std::toupper((unsigned char)f.name[0]), '\0' };
++                    dl->AddCircleFilled(face, 15.0f, col(green), 24);
++                    ImVec2 is = font->CalcTextSizeA(15.0f, FLT_MAX, 0.0f, initial);
++                    dl->AddText(font, 15.0f, ImVec2(face.x - is.x * 0.5f, face.y - is.y * 0.5f), col(white), initial);
++                    dl->AddCircleFilled(ImVec2(face.x + 11, face.y + 11), 5.0f,
++                                        f.online ? IM_COL32(80, 220, 110, 255) : IM_COL32(120, 125, 135, 255), 12);
++                    dl->AddText(font, 17.0f, ImVec2(r.x + 56, r.y + 8), col(white), f.name.c_str());
++                    const char* status = f.inRoom ? "In a game" : f.online ? "Online" : f.lastSeen.c_str();
++                    dl->AddText(font, 13.0f, ImVec2(r.x + 56, r.y + 30), col(muted), status);
++                    if (f.online && !f.inRoom) {
++                        ImGui::SetCursorScreenPos(ImVec2(r.x + panelW - 96, r.y + 10));
++                        ImGui::PushID(i);
++                        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(12, 6));
++                        ImGui::PushFont(hudFont, 15.0f);
++                        if (ImGui::Button("INVITE", ImVec2(84, 0))) {
++                            // TODO(accounts): make a room (online::connect("new")) and send them its code
++                        }
++                        ImGui::PopFont();
++                        ImGui::PopStyleVar();
++                        ImGui::PopID();
++                        ImGui::SetCursorScreenPos(r);
++                    }
++                }
++                ImGui::Dummy(ImVec2(panelW, 44));
++            }
++            ImGui::Dummy(ImVec2(0, 4));
++            if (!accounts.signedIn) smallText(muted, "Friends arrive with accounts: add people by code, see who's online, and invite them straight into a room.");
++            if (menuButton("##back", "BACK", nullptr, false, nullptr, true)) menuPage = 0;
+         }
+-        ImGui::PopFont();
+-        ImGui::PushFont(hudFont, 15.0f);
+-        if (!menuNote.empty()) ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.2f, 1), "%s", menuNote.c_str());
+-        else if (menuPage == 0) ImGui::TextDisabled("Two player: take turns, one shot each");
+-        else if (menuPage == 1 && !online::available()) ImGui::TextDisabled("Online rooms are in the browser version");
+-        else if (menuPage == 1) ImGui::TextDisabled("Make a room and share its code, or join one");
+-        ImGui::PopFont();
++
++        // what's happening (making a room, an error), or a hint for the page
++        if (!menuNote.empty()) smallText(gold, menuNote.c_str());
++        else if (menuPage == 1 && !online::available()) smallText(faint, "Online rooms are in the browser version");
++        else if (menuPage == 1) smallText(faint, "Make a room and share its code, or join one");
+         ImGui::End();
+-        ImGui::PopStyleVar(4);
+-        ImGui::PopStyleColor(4);
++        ImGui::PopStyleColor(6);
++        ImGui::PopStyleVar(5);
+         ImGui::Render();
+         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+         glfwSwapBuffers(window);
+diff --git a/src/golf_render.cpp b/src/golf_render.cpp
+index 7ff21dd..a9a5700 100644
+--- a/src/golf_render.cpp
++++ b/src/golf_render.cpp
+@@ -3,6 +3,7 @@
+ #include <iostream>
+ #include <cmath>
+ #include <algorithm>
++#include <random>
+ #include <glm/gtc/matrix_transform.hpp>
+ #include <glm/gtc/type_ptr.hpp>
+ 
+@@ -34,16 +35,65 @@ void main()
+ // world position changes across neighbouring pixels, and their cross product
+ // is the surface direction (flat shading, one shade per triangle). This is
+ // also what makes slopes visible: tilted ground gets a different shade.
++// Haze: the farther a pixel is, the more it fades to the sky's horizon color
++// (brighter toward the sun), so the land melts into the sky. haze = 0 turns it
++// off, and with the default light and tint a round looks just as it always has.
+ static const char* golfFragmentSrc = SHADER_VERSION R"glsl(
+ in vec3 worldPos;
+ out vec4 FragColor;
+ uniform vec4 inputColor;
++uniform vec3 lightDir;
++uniform vec3 lightTint;
++uniform vec3 eyePos;
++uniform vec3 hazeColor;
++uniform float haze;
++uniform vec3 sunDir;
++uniform vec3 sunColor;
+ void main()
+ {
+     vec3 normal = normalize(cross(dFdx(worldPos), dFdy(worldPos)));
+-    vec3 lightDir = normalize(vec3(0.4, 1.0, 0.3));
+     float light = 0.45 + 0.55 * max(dot(normal, lightDir), 0.0);
+-    FragColor = vec4(inputColor.rgb * light, inputColor.a);
++    vec3 color = inputColor.rgb * light * lightTint;
++    vec3 toPixel = worldPos - eyePos;
++    float d = length(toPixel) * haze;
++    vec3 hazeHere = hazeColor + sunColor * pow(max(dot(toPixel / max(length(toPixel), 0.001), sunDir), 0.0), 6.0) * 0.35;
++    color = mix(color, hazeHere, 1.0 - exp(-d * d));
++    FragColor = vec4(color, inputColor.a);
++}
++)glsl";
++
++// The sky. The triangle sits right on the screen; each pixel turns its screen
++// position back into a direction in the world (through the inverse camera), so
++// the horizon and sun stay put as the camera moves. Below the horizon it's the
++// haze color, which is where far-away ground fades to.
++static const char* skyVertexSrc = SHADER_VERSION R"glsl(
++layout (location = 0) in vec3 aPos;
++out vec2 ndc;
++void main()
++{
++    ndc = aPos.xy;
++    gl_Position = vec4(aPos.xy, 0.0, 1.0);
++}
++)glsl";
++
++static const char* skyFragmentSrc = SHADER_VERSION R"glsl(
++in vec2 ndc;
++out vec4 FragColor;
++uniform mat4 invViewProj;
++uniform vec3 sunDir;
++uniform vec3 zenith;
++uniform vec3 horizon;
++uniform vec3 sunColor;
++void main()
++{
++    vec4 nearP = invViewProj * vec4(ndc, -1.0, 1.0);
++    vec4 farP = invViewProj * vec4(ndc, 1.0, 1.0);
++    vec3 dir = normalize(farP.xyz / farP.w - nearP.xyz / nearP.w);
++    vec3 sky = mix(horizon, zenith, pow(max(dir.y, 0.0), 0.4));
++    float s = max(dot(dir, sunDir), 0.0);
++    sky += sunColor * (pow(s, 6.0) * 0.35 + pow(s, 80.0) * 0.6);          // glow around the sun
++    sky = mix(sky, vec3(1.0, 0.96, 0.86), smoothstep(0.9986, 0.9991, s));  // the sun itself
++    FragColor = vec4(sky, 1.0);
+ }
+ )glsl";
+ 
+@@ -115,6 +165,39 @@ static void pushSlopedWall(std::vector<GLfloat>& v, glm::vec2 a, glm::vec2 b, fl
+     pushQuad(v, jb, jt, jt + o, jb + o);            // end at b
+ }
+ 
++// A low-poly ball (an icosahedron, each face split in 4 once): with the flat
++// shading every face shows, which gives trees and clouds a faceted, stylized look.
++static void pushBlob(std::vector<GLfloat>& v, glm::vec3 center, glm::vec3 radii) {
++    const float t = 1.6180340f;  // golden ratio
++    const glm::vec3 p[12] = { {-1, t, 0}, {1, t, 0}, {-1, -t, 0}, {1, -t, 0}, {0, -1, t}, {0, 1, t},
++                              {0, -1, -t}, {0, 1, -t}, {t, 0, -1}, {t, 0, 1}, {-t, 0, -1}, {-t, 0, 1} };
++    const int f[20][3] = { {0,11,5}, {0,5,1}, {0,1,7}, {0,7,10}, {0,10,11}, {1,5,9}, {5,11,4}, {11,10,2},
++                           {10,7,6}, {7,1,8}, {3,9,4}, {3,4,2}, {3,2,6}, {3,6,8}, {3,8,9}, {4,9,5},
++                           {2,4,11}, {6,2,10}, {8,6,7}, {9,8,1} };
++    auto put = [&](glm::vec3 q) { pushVertex(v, center + glm::normalize(q) * radii); };
++    for (const auto& tri : f) {
++        glm::vec3 a = p[tri[0]], b = p[tri[1]], c = p[tri[2]];
++        glm::vec3 ab = (a + b) * 0.5f, bc = (b + c) * 0.5f, ca = (c + a) * 0.5f;
++        put(a); put(ab); put(ca);
++        put(ab); put(b); put(bc);
++        put(ca); put(bc); put(c);
++        put(ab); put(bc); put(ca);
++    }
++}
++
++// a cone standing on the ground at `base`, with a few flat sides (a pine tree's layers)
++static void pushCone(std::vector<GLfloat>& v, glm::vec3 base, float radius, float height, float turn) {
++    const int sides = 7;
++    glm::vec3 tip = base + glm::vec3(0, height, 0);
++    for (int i = 0; i < sides; ++i) {
++        float a0 = turn + 6.2831853f * i / sides, a1 = turn + 6.2831853f * (i + 1) / sides;
++        glm::vec3 p0 = base + glm::vec3(std::cos(a0), 0, std::sin(a0)) * radius;
++        glm::vec3 p1 = base + glm::vec3(std::cos(a1), 0, std::sin(a1)) * radius;
++        pushVertex(v, p0); pushVertex(v, p1); pushVertex(v, tip);   // side
++        pushVertex(v, p0); pushVertex(v, base); pushVertex(v, p1);  // underside
++    }
++}
++
+ // ---------- setup ----------
+ 
+ bool GolfRenderer::init() {
+@@ -131,16 +214,30 @@ bool GolfRenderer::init() {
+         }
+         return s;
+     };
+-    GLuint vs = compile(GL_VERTEX_SHADER, golfVertexSrc);
+-    GLuint fs = compile(GL_FRAGMENT_SHADER, golfFragmentSrc);
+-    shader = glCreateProgram();
+-    glAttachShader(shader, vs);
+-    glAttachShader(shader, fs);
+-    glLinkProgram(shader);
+-    glDeleteShader(vs);
+-    glDeleteShader(fs);
++    auto link = [&](const char* vertexSrc, const char* fragmentSrc) {
++        GLuint vs = compile(GL_VERTEX_SHADER, vertexSrc);
++        GLuint fs = compile(GL_FRAGMENT_SHADER, fragmentSrc);
++        GLuint program = glCreateProgram();
++        glAttachShader(program, vs);
++        glAttachShader(program, fs);
++        glLinkProgram(program);
++        glDeleteShader(vs);
++        glDeleteShader(fs);
++        return program;
++    };
++    shader = link(golfVertexSrc, golfFragmentSrc);
+     modelLoc = glGetUniformLocation(shader, "model");
+     colorLoc = glGetUniformLocation(shader, "inputColor");
++    lightDirLoc = glGetUniformLocation(shader, "lightDir");
++    lightTintLoc = glGetUniformLocation(shader, "lightTint");
++    eyeLoc = glGetUniformLocation(shader, "eyePos");
++    hazeColorLoc = glGetUniformLocation(shader, "hazeColor");
++    hazeLoc = glGetUniformLocation(shader, "haze");
++    sunDirLoc = glGetUniformLocation(shader, "sunDir");
++    sunColorLoc = glGetUniformLocation(shader, "sunColor");
++
++    skyShader = link(skyVertexSrc, skyFragmentSrc);
++    skyTriangle.upload({ -1.0f, -1.0f, 0.0f,  3.0f, -1.0f, 0.0f,  -1.0f, 3.0f, 0.0f });
+ 
+     std::vector<GLfloat> sphereVerts = parseOBJForSphereVerticies();
+     if (sphereVerts.empty()) return false;
+@@ -270,10 +367,116 @@ void GolfRenderer::buildHole(const GolfGame& game) {
+     builtVersion = game.holeVersion();
+ }
+ 
++// Scenery for the main screen: flat land out to the horizon, trees around the
++// hole and clouds overhead. Only for looks: the ball never touches any of it,
++// and trees only go in the out of bounds, never where a ball can be played.
++// The same hole always gets the same trees (the random numbers are seeded by the hole).
++void GolfRenderer::buildScenery(const GolfGame& game) {
++    const Hole& h = game.hole();
++    auto H = [&](float x, float z) { return game.groundHeight(x, z); };
++    glm::vec2 lo(1e9f), hi(-1e9f);
++    for (const Rect& r : h.greens) { lo = glm::min(lo, r.min); hi = glm::max(hi, r.max); }
++    glm::vec2 playLo = lo - glm::vec2(h.roughWidth), playHi = hi + glm::vec2(h.roughWidth);
++    // the outer rough's height, as buildHole makes it: the nearest edge's, a bit lower
++    auto roughH = [&](float x, float z) {
++        return H(std::clamp(x, playLo.x, playHi.x), std::clamp(z, playLo.y, playHi.y)) - 0.6f;
++    };
++    // how far a point is past the area a ball can be in (the greens and the band of rough)
++    auto pastPlay = [&](float x, float z) {
++        float best = 1e9f;
++        for (const Rect& r : h.greens) {
++            float dx = std::max({ r.min.x - x, 0.0f, x - r.max.x });
++            float dz = std::max({ r.min.y - z, 0.0f, z - r.max.y });
++            best = std::min(best, std::sqrt(dx * dx + dz * dz));
++        }
++        return best - h.roughWidth;
++    };
++
++    // the land past the rough: one big flat sheet just under it, out to where the haze hides it
++    float lowest = 1e9f;
++    for (float x = playLo.x; x <= playHi.x; x += 4.0f)
++        for (float z = playLo.y; z <= playHi.y; z += 4.0f) lowest = std::min(lowest, roughH(x, z));
++    glm::vec2 mid = (playLo + playHi) * 0.5f;
++    const float reachOut = 3000.0f, landY = lowest - 0.3f;
++    std::vector<GLfloat> land;
++    pushQuad(land, glm::vec3(mid.x - reachOut, landY, mid.y - reachOut), glm::vec3(mid.x + reachOut, landY, mid.y - reachOut),
++                   glm::vec3(mid.x + reachOut, landY, mid.y + reachOut), glm::vec3(mid.x - reachOut, landY, mid.y + reachOut));
++    farGround.upload(land);
++
++    std::mt19937 rng(1234u + 7919u * (unsigned)game.holeNumber());
++    std::uniform_real_distribution<float> uni(0.0f, 1.0f);
++
++    // trees: a thick line along the rough that thins out behind it, in clumps.
++    // Broadleaf trees are a trunk and one or two blobs; pines are stacked cones.
++    std::vector<GLfloat> trunkVerts, leafVerts[3];
++    const float spacing = 7.0f, reach = 48.0f;  // reach: how far out past the rough trees go
++    for (float x = playLo.x - reach; x <= playHi.x + reach; x += spacing)
++        for (float z = playLo.y - reach; z <= playHi.y + reach; z += spacing) {
++            float tx = x + (uni(rng) - 0.5f) * spacing * 0.9f;
++            float tz = z + (uni(rng) - 0.5f) * spacing * 0.9f;
++            float roll = uni(rng), size = 0.8f + 0.5f * uni(rng), kind = uni(rng), extra = uni(rng), turn = uni(rng) * 6.28f;
++            int shade = std::min(2, (int)(uni(rng) * 3.0f));
++            float d = pastPlay(tx, tz);
++            if (d < 3.0f || d > reach || game.surfaceAt(tx, tz) != Surface::OutOfBounds) continue;
++            float keep = (d < 16.0f ? 0.85f : 0.4f) * (0.65f + 0.35f * std::sin(tx * 0.045f) * std::cos(tz * 0.06f));
++            if (roll > keep) continue;
++            glm::vec3 base(tx, roughH(tx, tz), tz);
++            if (kind < 0.6f) {
++                float trunk = 4.0f * size, r = 4.2f * size;
++                pushBox(trunkVerts, base + glm::vec3(-0.35f, 0.0f, -0.35f), base + glm::vec3(0.35f, trunk + r * 0.5f, 0.35f));
++                pushBlob(leafVerts[shade], base + glm::vec3(0.0f, trunk + r * 0.7f, 0.0f), glm::vec3(r, r * 1.1f, r));
++                if (extra < 0.5f)
++                    pushBlob(leafVerts[shade], base + glm::vec3(r * 0.55f, trunk + r * 0.35f, r * 0.3f), glm::vec3(r * 0.65f));
++            } else {
++                float tall = 11.0f * size, r = 3.6f * size;
++                pushBox(trunkVerts, base + glm::vec3(-0.3f, 0.0f, -0.3f), base + glm::vec3(0.3f, 2.5f, 0.3f));
++                pushCone(leafVerts[0], base + glm::vec3(0.0f, 2.0f, 0.0f), r, tall * 0.65f, turn);
++                pushCone(leafVerts[0], base + glm::vec3(0.0f, 2.0f + tall * 0.4f, 0.0f), r * 0.7f, tall * 0.6f, turn + 0.4f);
++            }
++        }
++    trunks.upload(trunkVerts);
++    for (int i = 0; i < 3; ++i) leaves[i].upload(leafVerts[i]);
++
++    // clouds: a ring of puffy clusters well off in the distance, high up
++    std::vector<GLfloat> cloudVerts;
++    float holeSize = std::max(playHi.x - playLo.x, playHi.y - playLo.y);
++    for (int c = 0; c < 16; ++c) {
++        float a = uni(rng) * 6.2831853f, dist = holeSize * 0.5f + 450.0f + uni(rng) * 700.0f;
++        glm::vec3 center(mid.x + std::cos(a) * dist, lowest + 140.0f + uni(rng) * 120.0f, mid.y + std::sin(a) * dist);
++        int puffs = 3 + (int)(uni(rng) * 4.0f);
++        float size = 18.0f + uni(rng) * 22.0f;
++        for (int p = 0; p < puffs; ++p) {
++            glm::vec3 off((uni(rng) - 0.5f) * size * 2.6f, uni(rng) * size * 0.3f, (uni(rng) - 0.5f) * size * 1.2f);
++            float r = size * (0.6f + 0.5f * uni(rng));
++            pushBlob(cloudVerts, center + off, glm::vec3(r * 1.3f, r * 0.55f, r));
++        }
++    }
++    clouds.upload(cloudVerts);
++    sceneryVersion = game.holeVersion();
++}
++
++void GolfRenderer::drawSky(const glm::mat4& view, const glm::mat4& projection) {
++    const Atmosphere& a = atmosphere;
++    glUseProgram(skyShader);
++    glm::mat4 inv = glm::inverse(projection * view);
++    glUniformMatrix4fv(glGetUniformLocation(skyShader, "invViewProj"), 1, GL_FALSE, glm::value_ptr(inv));
++    glm::vec3 sun = glm::normalize(a.sunDir);
++    glUniform3fv(glGetUniformLocation(skyShader, "sunDir"), 1, glm::value_ptr(sun));
++    glUniform3fv(glGetUniformLocation(skyShader, "zenith"), 1, glm::value_ptr(a.zenith));
++    glUniform3fv(glGetUniformLocation(skyShader, "horizon"), 1, glm::value_ptr(a.horizon));
++    glUniform3fv(glGetUniformLocation(skyShader, "sunColor"), 1, glm::value_ptr(a.sunColor));
++    // behind everything: no depth test, and it leaves the depth buffer alone
++    glDisable(GL_DEPTH_TEST);
++    glDepthMask(GL_FALSE);
++    skyTriangle.draw();
++    glDepthMask(GL_TRUE);
++    glEnable(GL_DEPTH_TEST);
++}
++
+ // ---------- drawing ----------
+ 
+-void GolfRenderer::drawMesh(const Mesh& mesh, glm::vec4 color) {
+-    glm::mat4 model(1.0f);
++void GolfRenderer::drawMesh(const Mesh& mesh, glm::vec4 color, glm::vec3 offset) {
++    glm::mat4 model = glm::translate(glm::mat4(1.0f), offset);
+     glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(model));
+     glUniform4fv(colorLoc, 1, glm::value_ptr(color));
+     mesh.draw();
+@@ -296,12 +499,28 @@ void GolfRenderer::drawBox(glm::vec3 min, glm::vec3 max, glm::vec4 color) {
+ void GolfRenderer::draw(const GolfGame& game, const glm::mat4& view, const glm::mat4& projection,
+                         float aimAngle, float power, bool showAim) {
+     if (builtVersion != game.holeVersion()) buildHole(game);
++    const Atmosphere& a = atmosphere;
++    if (a.on && sceneryVersion != game.holeVersion()) buildScenery(game);
++    if (a.on) drawSky(view, projection);
+ 
+     glUseProgram(shader);
+     glUniformMatrix4fv(glGetUniformLocation(shader, "view"), 1, GL_FALSE, glm::value_ptr(view));
+     glUniformMatrix4fv(glGetUniformLocation(shader, "projection"), 1, GL_FALSE, glm::value_ptr(projection));
++    // light and haze: the atmosphere's, or a round's usual look (no haze, plain white light)
++    glm::vec3 eye(glm::inverse(view)[3]);
++    glm::vec3 lightDir = glm::normalize(a.on ? a.lightDir : glm::vec3(0.4f, 1.0f, 0.3f));
++    glm::vec3 sunDir = glm::normalize(a.sunDir);
++    glm::vec3 tint = a.on ? a.lightTint : glm::vec3(1.0f);
++    glUniform3fv(lightDirLoc, 1, glm::value_ptr(lightDir));
++    glUniform3fv(lightTintLoc, 1, glm::value_ptr(tint));
++    glUniform3fv(eyeLoc, 1, glm::value_ptr(eye));
++    glUniform3fv(hazeColorLoc, 1, glm::value_ptr(a.horizon));
++    glUniform1f(hazeLoc, a.on ? a.haze : 0.0f);
++    glUniform3fv(sunDirLoc, 1, glm::value_ptr(sunDir));
++    glUniform3fv(sunColorLoc, 1, glm::value_ptr(a.sunColor));
+ 
+     const Hole& h = game.hole();
++    if (a.on) drawMesh(farGround, glm::vec4(0.20f, 0.45f, 0.18f, 1.0f));
+     drawMesh(rough,      glm::vec4(0.20f, 0.45f, 0.18f, 1.0f));
+     drawMesh(roughInPlay, glm::vec4(0.25f, 0.55f, 0.21f, 1.0f));  // between the out of bounds and the fairway
+     drawMesh(greenLight, glm::vec4(0.38f, 0.78f, 0.32f, 1.0f));
+@@ -325,6 +544,18 @@ void GolfRenderer::draw(const GolfGame& game, const glm::mat4& view, const glm::
+     drawBox(c + glm::vec3(-0.06f, 0, -0.06f), c + glm::vec3(0.06f, 4.0f, 0.06f), glm::vec4(0.95f, 0.95f, 0.95f, 1));
+     drawBox(c + glm::vec3(0.06f, 3.2f, -0.03f), c + glm::vec3(1.6f, 4.0f, 0.03f), glm::vec4(0.9f, 0.1f, 0.1f, 1));
+ 
++    if (a.on) {
++        drawMesh(trunks,    glm::vec4(0.33f, 0.22f, 0.14f, 1.0f));
++        drawMesh(leaves[0], glm::vec4(0.10f, 0.27f, 0.14f, 1.0f));  // pines, and the darkest broadleaf
++        drawMesh(leaves[1], glm::vec4(0.16f, 0.36f, 0.15f, 1.0f));
++        drawMesh(leaves[2], glm::vec4(0.24f, 0.43f, 0.16f, 1.0f));
++        // clouds are far away, so they get less haze or they'd vanish into the sky.
++        // Brighter than white so even their shaded sides stay a soft peach, not grey
++        glUniform1f(hazeLoc, a.haze * 0.35f);
++        drawMesh(clouds, glm::vec4(1.65f, 1.45f, 1.40f, 1.0f), glm::vec3(a.cloudDrift, 0.0f, 0.0f));
++        glUniform1f(hazeLoc, a.haze);
++    }
++
+     // ball
+     float r = game.ballRadius();
+     drawSphere(game.ballPosition(), glm::vec3(r), ballColor);
+@@ -343,9 +574,11 @@ void GolfRenderer::draw(const GolfGame& game, const glm::mat4& view, const glm::
+ }
+ 
+ void GolfRenderer::cleanup() {
+-    for (Mesh* m : { &sphere, &cube, &greenLight, &greenDark, &puttingGreen, &rough, &walls, &roughInPlay, &sand })
++    for (Mesh* m : { &sphere, &cube, &greenLight, &greenDark, &puttingGreen, &rough, &walls, &roughInPlay, &sand,
++                     &skyTriangle, &farGround, &trunks, &leaves[0], &leaves[1], &leaves[2], &clouds })
+         m->release();
+     if (shader) glDeleteProgram(shader);
+-    shader = 0;
+-    builtVersion = -1;
++    if (skyShader) glDeleteProgram(skyShader);
++    shader = skyShader = 0;
++    builtVersion = sceneryVersion = -1;
+ }
