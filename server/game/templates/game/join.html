@@ -1,17 +1,13 @@
-{% load static %}<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>Join - Golf It</title>
-  <link rel="stylesheet" href="{% static 'game/style.css' %}">
-</head>
-<body>
-  <h1>Join</h1>
-  <form method="post">
+{% extends "game/base.html" %}
+
+{% block title %}Join - Golf It{% endblock %}
+
+{% block content %}
+  <form class="panel" method="post">
+    <h1>JOIN</h1>
     {% csrf_token %}
     {{ join_form.as_p }}
-    <button type="submit">Join</button>
+    <button type="submit">CREATE ACCOUNT</button>
+    <p class="switch">Already have an account? <a href="/login/">Log in</a></p>
   </form>
-  <p>Already have an account? <a href="/login/">Log in</a></p>
-</body>
-</html>
+{% endblock %}

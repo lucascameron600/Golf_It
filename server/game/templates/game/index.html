@@ -1,34 +1,15 @@
-{% load static %}<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Golf It</title>
-  <link rel="stylesheet" href="{% static 'game/style.css' %}">
-</head>
-<body>
-  <!-- the backdrop: the same sunset as the game's main screen (style.css, hills.svg) -->
-  <div class="scenery" aria-hidden="true">
-    <div class="sun"></div>
-    <div class="cloud c1"></div>
-    <div class="cloud c2"></div>
-    <div class="cloud c3"></div>
-    <div class="hills"></div>
-  </div>
+{% extends "game/base.html" %}
+{% load static %}
 
-  <header class="top">
-    <a class="brand" href="/"><span class="ball"></span>GOLF IT</a>
-    <span class="tagline">Full-size holes. Real pro yardages.</span>
-  </header>
-
-  <main>
+{% block content %}
     <div class="frame">
       <!-- the game draws here; right-click is blocked so the swing doesn't open a menu -->
       <canvas id="canvas" width="1280" height="800" oncontextmenu="event.preventDefault()"></canvas>
     </div>
     <p id="status" class="status">Loading the course...</p>
-  </main>
+{% endblock %}
 
+{% block end %}
   <footer><span id="ws">WebSocket: connecting...</span></footer>
 
   <script>
@@ -62,5 +43,4 @@
       if (!working) wsStatus.textContent = "WebSocket: could not connect";
     };
   </script>
-</body>
-</html>
+{% endblock %}

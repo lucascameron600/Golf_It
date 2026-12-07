@@ -101,6 +101,33 @@ canvas {
   backdrop-filter: blur(6px);
 }
 
+/* ---------- panels: join, login and account pages, like the game's menu ---------- */
+.panel {
+  width: min(420px, calc(100vw - 32px)); margin-top: 6vh; padding: 28px 28px 22px;
+  border-radius: 14px; background: rgba(11, 23, 48, 0.82);
+  box-shadow: 0 30px 80px rgba(5, 10, 25, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+}
+.panel h1 { margin: 0 0 18px; font-size: 1.6rem; font-weight: 800; letter-spacing: 0.04em; }
+.panel h1::after {
+  content: ""; display: block; width: 28px; height: 3px; margin-top: 10px;
+  background: var(--gold); border-radius: 2px;
+}
+.panel label { display: block; margin-bottom: 6px; font-size: 0.8rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.panel input {
+  width: 100%; padding: 10px 12px; border-radius: 8px; font: inherit; color: #fff;
+  background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.18);
+}
+.panel input:focus { outline: none; border-color: var(--gold); }
+.panel button {
+  width: 100%; margin-top: 6px; padding: 12px; border: 0; border-radius: 8px; cursor: pointer;
+  font: inherit; font-weight: 800; letter-spacing: 0.06em; color: #fff; background: #2e9e3e;
+}
+.panel button:hover { background: #36b548; }
+.panel .errorlist { margin: 0 0 8px; padding: 0; list-style: none; color: #ff8a80; font-size: 0.85rem; }
+.panel .switch { margin: 16px 0 0; font-size: 0.9rem; color: var(--muted); text-align: center; }
+.panel a { color: var(--gold); }
+
 footer { margin-top: auto; padding: 18px 16px 14px; font-size: 0.78rem; color: var(--faint); }
 
 @media (prefers-reduced-motion: reduce) {
