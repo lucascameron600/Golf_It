@@ -10,10 +10,14 @@ SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-only-not-secret")
 DEBUG = os.environ.get("DJANGO_DEBUG") == "1"
 # ".run.app" matches any Cloud Run URL, so we don't need to know ours ahead of time
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", ".run.app"]
+# nginx drops the port and Cloud Run's https ends before nginx, so Django can't
+# match a form's origin on its own. These are the pages allowed to post forms.
+CSRF_TRUSTED_ORIGINS = ["http://localhost:8080", "https://*.run.app"]
 
 INSTALLED_APPS = [
     "django.contrib.auth",
     "django.contrib.contenttypes",
+    "django.contrib.sessions",
     "django.contrib.staticfiles",
     "game",
 ]

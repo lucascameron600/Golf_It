@@ -1,6 +1,9 @@
 #!/bin/bash
 # Starts both programs in the container: gunicorn (Django) and nginx in front of it.
 
+# The database starts empty in every new container, so make its tables first
+python manage.py migrate --noinput
+
 # One worker process: it's async, so it handles many players at once, and
 # later game state kept in memory stays in one place.
 gunicorn golfsite.asgi:application \
