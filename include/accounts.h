@@ -28,6 +28,7 @@ struct Friend {
     bool online = false;
     bool inRoom = false;   // already in a game, so no invite button
     std::string lastSeen;  // shown when offline, e.g. "2 days ago"
+    bool request = false;  // hasn't been accepted yet: they asked to be your friend
 };
 
 struct Accounts {
@@ -39,5 +40,15 @@ struct Accounts {
     std::vector<LeaderboardRow> leaderboard[3];
     std::vector<Friend> friends;
 };
+
+// Talks to the website's /api/friends/ (server/game/api.py). Replies arrive
+// between frames, so call poll() every frame to apply them. Browser version
+// only; on the desktop these do nothing and signedIn stays false.
+namespace accountsApi {
+    void refresh();                                  // ask for your code, friends and requests
+    void addFriend(const std::string& code);
+    void acceptFriend(const std::string& name);
+    void poll(Accounts& accounts, std::string& note); // note gets errors and "request sent"
+}
 
 #endif

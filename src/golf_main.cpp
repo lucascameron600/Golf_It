@@ -487,6 +487,7 @@ int main()
     Accounts accounts;
     int boardTab = 0;           // leaderboard tab: 0 = world, 1 = friends, 2 = my rounds
     char addFriendCode[9] = ""; // typed on the friends page
+    accountsApi::refresh();     // signed in on the website? (browser version)
 
     // tips along the bottom of the main screen, one per hole of the flyover
     const char* tips[] = {
@@ -662,14 +663,14 @@ int main()
                 menuPage = 1;
                 menuNote.clear();
             }
-            const char* soon = accounts.signedIn ? nullptr : "SOON";
-            if (menuButton("##board", "LEADERBOARD", "Best rounds, worldwide and with friends", false, soon)) {
+            if (menuButton("##board", "LEADERBOARD", "Best rounds, worldwide and with friends", false, "SOON")) {
                 menuPage = 3;
                 menuNote.clear();
             }
-            if (menuButton("##friends", "FRIENDS", "Add friends and invite them to a room", false, soon)) {
+            if (menuButton("##friends", "FRIENDS", "Add friends and invite them to a room", false, accounts.signedIn ? nullptr : "SOON")) {
                 menuPage = 4;
                 menuNote.clear();
+                accountsApi::refresh();
             }
 #ifndef __EMSCRIPTEN__
             if (menuButton("##quit", "QUIT", nullptr, false)) glfwSetWindowShouldClose(window, true);
@@ -790,8 +791,8 @@ int main()
             ImGui::InputTextWithHint("##addfriend", "FRIEND CODE", addFriendCode, sizeof(addFriendCode),
                                      ImGuiInputTextFlags_CharsUppercase | ImGuiInputTextFlags_CharsNoBlank);
             ImGui::SameLine();
-            if (ImGui::Button("ADD", ImVec2(120, 0))) {
-                // TODO(accounts): send a friend request to addFriendCode
+            if (ImGui::Button("ADD", ImVec2(120, 0)) && addFriendCode[0]) {
+                accountsApi::addFriend(addFriendCode);
                 addFriendCode[0] = '\0';
             }
             ImGui::PopFont();
@@ -818,13 +819,14 @@ int main()
                     dl->AddText(font, 17.0f, ImVec2(r.x + 56, r.y + 8), col(white), f.name.c_str());
                     const char* status = f.inRoom ? "In a game" : f.online ? "Online" : f.lastSeen.c_str();
                     dl->AddText(font, 13.0f, ImVec2(r.x + 56, r.y + 30), col(muted), status);
-                    if (f.online && !f.inRoom) {
+                    if (f.request || (f.online && !f.inRoom)) {
                         ImGui::SetCursorScreenPos(ImVec2(r.x + panelW - 96, r.y + 10));
                         ImGui::PushID(i);
                         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(12, 6));
                         ImGui::PushFont(hudFont, 15.0f);
-                        if (ImGui::Button("INVITE", ImVec2(84, 0))) {
-                            // TODO(accounts): make a room (online::connect("new")) and send them its code
+                        if (ImGui::Button(f.request ? "ACCEPT" : "INVITE", ImVec2(84, 0))) {
+                            if (f.request) accountsApi::acceptFriend(f.name);
+                            // TODO(accounts): INVITE makes a room (online::connect("new")) and sends them its code
                         }
                         ImGui::PopFont();
                         ImGui::PopStyleVar();
@@ -835,7 +837,7 @@ int main()
                 ImGui::Dummy(ImVec2(panelW, 44));
             }
             ImGui::Dummy(ImVec2(0, 4));
-            if (!accounts.signedIn) smallText(muted, "Friends arrive with accounts: add people by code, see who's online, and invite them straight into a room.");
+            if (!accounts.signedIn) smallText(muted, "Log in on the website to add friends by code and invite them straight into a room.");
             if (menuButton("##back", "BACK", nullptr, false, nullptr, true)) menuPage = 0;
         }
 
@@ -873,6 +875,7 @@ int main()
 
         // online: everything that came in since last frame, in order
         while ((!held.empty() || online::receive(held)) && handleMessage(held)) held.clear();
+        accountsApi::poll(accounts, menuNote);  // friends list and replies from the website
 
         if (onMenu) {
             drawMainMenu(now);

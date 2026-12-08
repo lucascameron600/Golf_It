@@ -26,7 +26,7 @@ IMGUI_SRC = \
 
 
 # the golf game (reuses the window setup, sphere model loader and glad)
-GOLF_SRC = golf_main.cpp golf.cpp golf_render.cpp clubs.cpp online.cpp render.cpp parseobj.cpp gl.c $(IMGUI_SRC)
+GOLF_SRC = golf_main.cpp golf.cpp golf_render.cpp clubs.cpp online.cpp accounts.cpp render.cpp parseobj.cpp gl.c $(IMGUI_SRC)
 
 all: golf editor
 
@@ -43,7 +43,7 @@ golf: $(GOLF_SRC) ../include/golf.h ../include/golf_render.h ../include/clubs.h 
 # -lwebsocket.js is the browser WebSocket the online two player mode uses (online.cpp).
 GLM_INCLUDE ?= /opt/glm
 WEB_FONT ?= /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf
-WEB_SRC = golf_main.cpp golf.cpp golf_render.cpp clubs.cpp online.cpp render.cpp parseobj.cpp $(IMGUI_SRC)
+WEB_SRC = golf_main.cpp golf.cpp golf_render.cpp clubs.cpp online.cpp accounts.cpp render.cpp parseobj.cpp $(IMGUI_SRC)
 WEB_FLAGS = -O2 -Wall -std=c++17 -I../web/include -I../include -I../libs/imgui -I../libs/imgui/backends \
     -isystem $(GLM_INCLUDE) -sUSE_GLFW=3 -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH -lwebsocket.js \
     --preload-file sphere2.obj \
