@@ -48,6 +48,9 @@ namespace accountsApi {
     void refresh();                                  // ask for your code, friends and requests
     void addFriend(const std::string& code);
     void acceptFriend(const std::string& name);
+    void refreshLeaderboard();                       // fills accounts.leaderboard
+    // a finished round goes on the board (only when signed in)
+    void saveRound(const std::vector<int>& strokes, const std::vector<int>& pars);
     void poll(Accounts& accounts, std::string& note); // note gets errors and "request sent"
 }
 

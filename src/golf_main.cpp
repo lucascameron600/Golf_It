@@ -350,12 +350,22 @@ int main()
         resetCamera();
     };
 
+    // a finished round goes on the leaderboard: solo, or online (each browser
+    // sends its own player). Not same-computer two player: one login, two people
+    auto sendRound = [&]() {
+        if (playerCount == 2 && !online) return;
+        const GolfGame& g = playerGame(online ? me : 0);
+        std::vector<int> pars;
+        for (size_t i = 0; i < g.scorecard().size(); i++) pars.push_back(g.allHoles()[i].par);
+        accountsApi::saveRound(g.scorecard(), pars);
+    };
+
     // next hole (both players together) or, solo, retry this one
     auto goToHole = [&](bool next) {
         if (next) {
             if (whoseTurn == 1) switchPlayer();  // player 1 tees off first
             otherGame.nextHole();                // both games move on together
-            if (!game.nextHole()) { courseDone = true; return; }
+            if (!game.nextHole()) { courseDone = true; sendRound(); return; }
         } else {
             game.resetHole();
         }
@@ -663,9 +673,10 @@ int main()
                 menuPage = 1;
                 menuNote.clear();
             }
-            if (menuButton("##board", "LEADERBOARD", "Best rounds, worldwide and with friends", false, "SOON")) {
+            if (menuButton("##board", "LEADERBOARD", "Best rounds, worldwide and with friends", false, accounts.signedIn ? nullptr : "SOON")) {
                 menuPage = 3;
                 menuNote.clear();
+                accountsApi::refreshLeaderboard();
             }
             if (menuButton("##friends", "FRIENDS", "Add friends and invite them to a room", false, accounts.signedIn ? nullptr : "SOON")) {
                 menuPage = 4;
