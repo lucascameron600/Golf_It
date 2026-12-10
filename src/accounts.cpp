@@ -29,7 +29,8 @@ EM_JS(void, accounts_fetch, (const char* pathPtr, const char* bodyPtr), {
             });
             return;
         }
-        inbox.push("me|" + (d.signedIn ? 1 : 0) + "|" + (d.name || "") + "|" + (d.friendCode || ""));
+        inbox.push("me|" + (d.signedIn ? 1 : 0) + "|" + (d.name || "") + "|" + (d.friendCode || "") + "|" +
+                   (d.style || "balanced") + "|" + (d.ballColor || "white") + "|" + (d.trail || "red"));
         for (const f of d.friends || [])
             inbox.push("friend|" + f.name + "|" + (f.lastSeen ? "Last seen " + new Date(f.lastSeen).toLocaleDateString() : "Offline"));
         for (const name of d.requests || []) inbox.push("request|" + name);
@@ -74,6 +75,9 @@ void accountsApi::poll(Accounts& accounts, std::string& note) {
             accounts.signedIn = signedIn = part[1] == "1";
             accounts.name = part[2];
             accounts.friendCode = part[3];
+            accounts.style = part[4];
+            accounts.ballColor = part[5];
+            accounts.trail = part[6];
             accounts.friends.clear();
         } else if (part[0] == "friend") {
             accounts.friends.push_back({ part[1], false, false, part[2] });

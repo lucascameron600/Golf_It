@@ -35,6 +35,10 @@ struct Accounts {
     bool signedIn = false;
     std::string name;        // the signed-in player
     std::string friendCode;  // what a friend types to add this player
+    // picked on the website's account page
+    std::string style = "balanced";  // power, shaper, balanced or short
+    std::string ballColor = "white";
+    std::string trail = "red";       // the shot tracer: red, white, gold or off
     // the leaderboard's tabs, best round first:
     // 0 = everyone, 1 = friends, 2 = this player's own best rounds
     std::vector<LeaderboardRow> leaderboard[3];

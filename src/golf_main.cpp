@@ -169,7 +169,18 @@ int main()
     float otherAim = 0.0f;       // where the waiting player was aiming
     float switchTimer = -1.0f;   // counts down to the other player's turn (< 0 = not waiting)
     bool shotWasRolling = false; // to spot the frame a shot ends
-    const glm::vec4 playerColor[2] = { {1.0f, 1.0f, 1.0f, 1.0f}, {1.0f, 0.82f, 0.2f, 1.0f} };  // ball and name
+    glm::vec4 playerColor[2] = { {1.0f, 1.0f, 1.0f, 1.0f}, {1.0f, 0.82f, 0.2f, 1.0f} };  // ball and name
+
+    // the signed-in player (the LEADERBOARD and FRIENDS pages read from this; see accounts.h)
+    Accounts accounts;
+    // their style from the account page, as stars out of 5 (3 = no change)
+    struct Stars { int power, accuracy, shaping, touch; };
+    auto stars = [&]() -> Stars {
+        if (accounts.style == "power") return { 5, 2, 2, 3 };
+        if (accounts.style == "shaper") return { 3, 3, 5, 1 };
+        if (accounts.style == "short") return { 2, 4, 2, 4 };
+        return { 3, 3, 3, 3 };  // balanced
+    };
     SurfaceFeel turfDefaults[4];  // for the Reset turf button
     for (int s = 0; s < 4; s++) turfDefaults[s] = game.feel[s];
 
@@ -181,7 +192,9 @@ int main()
     const float puttSpeed = game.maxHitSpeed;  // the game starts with the putter's full-power speed
     auto pickClub = [&](int i) {
         if (i < 0) { game.launchAngle = 0.0f; game.maxHitSpeed = puttSpeed; return; }
-        float carry = clubs[i].yards * 0.9144f;  // meters
+        // Power: 6% more or less carry per star; Power Hitter also gets 5% more off the driver
+        float carry = clubs[i].yards * 0.9144f * (1.0f + 0.06f * (stars().power - 3));  // meters
+        if (accounts.style == "power" && clubs[i].club == "Driver") carry *= 1.05f;
         float peak = 30.0f * 0.9144f;
         // for an arc with no air: peak / carry = tan(launch) / 4, and carry = v^2 sin(2 launch) / g
         game.launchAngle = std::atan(4.0f * peak / carry);
@@ -189,7 +202,7 @@ int main()
         ClubLanding land = clubLanding((float)clubs[i].yards);
         game.landingAngle = glm::radians(land.angleDeg);
         game.landingSpeed = land.speed;
-        game.landingSpin = land.spinRpm;
+        game.landingSpin = land.spinRpm * (1.0f + 0.15f * (stars().touch - 3));  // Touch: more spin, holds greens
     };
 
     // the bag: the player's rows in the CSV (longest first, as in the file) plus
@@ -493,8 +506,6 @@ int main()
         return glm::lookAt(eye, h.cup + glm::vec3(0.0f, 6.0f, 0.0f), glm::vec3(0, 1, 0));
     };
 
-    // the LEADERBOARD and FRIENDS pages read from this; see accounts.h
-    Accounts accounts;
     int boardTab = 0;           // leaderboard tab: 0 = world, 1 = friends, 2 = my rounds
     char addFriendCode[9] = ""; // typed on the friends page
     accountsApi::refresh();     // signed in on the website? (browser version)
@@ -887,6 +898,19 @@ int main()
         // online: everything that came in since last frame, in order
         while ((!held.empty() || online::receive(held)) && handleMessage(held)) held.clear();
         accountsApi::poll(accounts, menuNote);  // friends list and replies from the website
+        // a new style or ball color from the website: use it from the next shot
+        static std::string applied;
+        std::string look = accounts.style + accounts.ballColor;
+        if (look != applied && game.state() == BallState::Ready) {
+            applied = look;
+            const std::string& c = accounts.ballColor;
+            playerColor[online ? me : 0] = c == "yellow" ? glm::vec4(1.0f, 0.9f, 0.25f, 1.0f)
+                                         : c == "orange" ? glm::vec4(1.0f, 0.55f, 0.15f, 1.0f)
+                                         : c == "pink"   ? glm::vec4(1.0f, 0.45f, 0.7f, 1.0f)
+                                         : c == "black"  ? glm::vec4(0.12f, 0.12f, 0.14f, 1.0f)
+                                         : glm::vec4(1.0f);
+            selectSlot(bagSlot);  // re-pick the club with the new stars
+        }
 
         if (onMenu) {
             drawMainMenu(now);
@@ -972,10 +996,12 @@ int main()
                     // capped at 2.5 standard deviations, so a clean swing can't hook wildly
                     std::normal_distribution<float> gauss(0.0f, 1.0f);
                     auto roll = [&]() { return std::clamp(gauss(rng), -2.5f, 2.5f); };
-                    float aimMiss = glm::radians(clubSpread(swingTuning, clubs, bag[bagSlot])) * scatter * roll();
-                    float powerMiss = 1.0f + swingTuning.powerSpread * scatter * roll();
+                    // Accuracy: 15% less scatter per star; Shaping: leaning the swing steers it more
+                    float accuracy = 1.0f - 0.15f * (stars().accuracy - 3);
+                    float aimMiss = glm::radians(clubSpread(swingTuning, clubs, bag[bagSlot])) * scatter * roll() * accuracy;
+                    float powerMiss = 1.0f + swingTuning.powerSpread * scatter * roll() * accuracy;
 
-                    float offLine = path * 0.25f + aimMiss;
+                    float offLine = path * 0.25f * stars().shaping / 3.0f + aimMiss;
                     lastPathDeg = glm::degrees(offLine);
                     lastTempo = tempo;
                     // capped at 1: a full swing can come up short but never beats the club's yardage
@@ -1371,9 +1397,12 @@ int main()
         };
         ImDrawList* under = ImGui::GetBackgroundDrawList();  // behind the HUD boxes
         ImVec2 p0, p1;
-        for (size_t i = 1; i < tracer.size(); i++)
+        ImU32 trail = accounts.trail == "white" ? IM_COL32(255, 255, 255, 235)
+                    : accounts.trail == "gold"  ? IM_COL32(255, 209, 51, 235)
+                    : IM_COL32(255, 70, 40, 235);  // red
+        for (size_t i = 1; i < tracer.size() && accounts.trail != "off"; i++)
             if (toScreen(tracer[i - 1], p0) && toScreen(tracer[i], p1))
-                under->AddLine(p0, p1, IM_COL32(255, 70, 40, 235), 3.0f);
+                under->AddLine(p0, p1, trail, 3.0f);
         if (landed && toScreen(landing, p0)) {
             // where it came down: a ring with the carry next to it
             under->AddCircle(p0, 9.0f, IM_COL32(255, 255, 255, 235), 0, 2.5f);
