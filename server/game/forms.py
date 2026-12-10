@@ -20,6 +20,15 @@ class LoginForm(forms.Form):
     password = forms.CharField(widget=forms.PasswordInput())
 
 
+class PlayerForm(forms.ModelForm):
+    class Meta():
+        model = User
+        fields = ('style', 'ball_color', 'trail')
+        widgets = {
+            'style': forms.RadioSelect
+        }
+
+
 class AccountForm(forms.ModelForm):
     class Meta():
         model = User

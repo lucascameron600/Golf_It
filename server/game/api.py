@@ -23,6 +23,9 @@ def friends(request):
         "signedIn": True,
         "name": me.username,
         "friendCode": me.friend_code,
+        "style": me.style,
+        "ballColor": me.ball_color,
+        "trail": me.trail,
         "friends": [{"name": u.username, "lastSeen": u.last_seen} for u in others],
         "requests": [f.from_user.username for f in waiting],
     })
