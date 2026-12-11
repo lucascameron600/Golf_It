@@ -47,6 +47,12 @@ static std::string stampToCpp(const Stamp& s) {
     case Stamp::Pipe:
         o << "Stamp::pipe('" << s.axis << "', " << num(s.line) << ", " << num(s.curve) << ")";
         break;
+    case Stamp::Plateau:
+        o << "Stamp::plateau(" << num(s.center.x) << ", " << num(s.center.y) << ", " << num(s.radius) << ", "
+          << num(s.height) << ", " << num(s.bank);
+        if (s.slope.x != 0.0f || s.slope.y != 0.0f) o << ", " << num(s.slope.x) << ", " << num(s.slope.y);
+        o << ")";
+        break;
     }
     if (s.limited)
         o << ".limit(" << num(s.area.min.x) << ", " << num(s.area.min.y) << ", "
@@ -68,6 +74,8 @@ std::string holeToCpp(const Hole& h) {
     o << in << "h.cupRadius = " << num(h.cupRadius) << ";\n";
     if (h.tee > 0.0f) o << in << "h.tee = " << num(h.tee) << ";\n";
     if (h.greenRadius > 0.0f) o << in << "h.greenRadius = " << num(h.greenRadius) << ";\n";
+    if (h.greenOffset != glm::vec2(0.0f))
+        o << in << "h.greenOffset = glm::vec2(" << num(h.greenOffset.x) << ", " << num(h.greenOffset.y) << ");\n";
     if (h.roughWidth > 0.0f) o << in << "h.roughWidth = " << num(h.roughWidth) << ";\n";
     // bunkers go in on their own: their dips are already among the stamps below
     for (const Bunker& b : h.bunkers)

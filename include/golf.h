@@ -43,17 +43,21 @@ inline float decelToStimp(float decel)     { return 1.83f * 1.83f / (2.0f * dece
 // together, so hills, ramps and tilts can be mixed freely (and edited in the
 // level editor). Make them with the helpers, e.g. Stamp::bump(0, -50, 6, -1.5f).
 struct Stamp {
-    enum Type { Bump, Ramp, Rollers, Tilt, Pipe };
+    enum Type { Bump, Ramp, Rollers, Tilt, Pipe, Plateau };
     Type type = Bump;
 
-    glm::vec2 center{0.0f, 0.0f};  // Bump: middle of the hill/bowl (x, z)
-    float radius = 5.0f;           // Bump: how wide
-    float height = 1.0f;           // Bump: height (negative = bowl), Ramp: rise, Rollers: wave height
+    glm::vec2 center{0.0f, 0.0f};  // Bump / Plateau: middle of the hill/bowl/table (x, z)
+    float radius = 5.0f;           // Bump: how wide. Plateau: radius of the flat top
+    float height = 1.0f;           // Bump / Plateau: height (negative = bowl / sunken),
+                                   // Ramp: rise, Rollers: wave height
+    float bank = 6.0f;             // Plateau: how wide the sloping sides are (smaller = steeper)
     char axis = 'z';               // Ramp/Rollers/Pipe: direction they run, 'x' or 'z'
     float from = 0.0f, to = 10.0f; // Ramp: where it starts and ends along the axis
     bool launch = false;           // Ramp: gets steeper toward the end (a jump lip) instead of an S-curve
     float wavelength = 12.0f;      // Rollers: distance from one crest to the next
-    glm::vec2 slope{0.0f, 0.0f};   // Tilt: height change per unit of x and per unit of z
+    glm::vec2 slope{0.0f, 0.0f};   // Tilt: height change per unit of x and per unit of z.
+                                   // Plateau: tilt of the top (keep under ~0.025 on a green,
+                                   // or a stimp 11 ball never stops rolling)
     float line = 0.0f;             // Pipe: position of the low line (x for a pipe along z)
     float curve = 0.07f;           // Pipe: how quickly the sides rise
 
@@ -67,6 +71,10 @@ struct Stamp {
     static Stamp rollers(char axis, float waveHeight, float wavelength);
     static Stamp tilt(float slopeX, float slopeZ);
     static Stamp pipe(char axis, float line, float curve);
+    // a raised table (a raised green or tee box): flat top of `radius`, sides
+    // `bank` wide, optionally tilted by slopeX / slopeZ
+    static Stamp plateau(float x, float z, float radius, float height, float bank,
+                         float slopeX = 0.0f, float slopeZ = 0.0f);
     Stamp limit(float minX, float minZ, float maxX, float maxZ, float edge) const;
 
     float evaluate(float x, float z) const;
@@ -80,6 +88,8 @@ struct Hole {
     float tee = 0.0f;         // the first shot sits this high on a tee (0 = on the ground)
     float greenRadius = 0.0f; // size of the putting green around the cup; the rest is fairway
                               // (0 = no putting green: the whole course is drawn as a checkerboard)
+    glm::vec2 greenOffset{0.0f, 0.0f}; // where the green's middle is, from the cup (x, z), so a
+                                       // pin can be tucked near an edge (0 = cup in the middle)
     float roughWidth = 0.0f;  // a band of rough this wide around the fairway (the rects) is
                               // still in play; past it is out of bounds (0 = no rough)
     std::vector<Bunker> bunkers; // sand (see addBunker in golf.cpp, which also digs a dip)
@@ -106,6 +116,8 @@ struct Hole {
 
 // Works out the greens from rects + path and puts the start, cup and bumpers on the ground.
 void finalizeHole(Hole& h);
+// middle of the putting green (x, z): the cup plus greenOffset
+inline glm::vec2 greenCenter(const Hole& h) { return glm::vec2(h.cup.x, h.cup.z) + h.greenOffset; }
 float holeGroundHeight(const Hole& h, float x, float z);
 
 enum class BallState { Ready, Rolling, Sunk };

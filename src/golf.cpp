@@ -47,6 +47,10 @@ Stamp Stamp::tilt(float slopeX, float slopeZ) {
 Stamp Stamp::pipe(char axis, float line, float curve) {
     Stamp s; s.type = Pipe; s.axis = axis; s.line = line; s.curve = curve; return s;
 }
+Stamp Stamp::plateau(float x, float z, float radius, float height, float bank, float slopeX, float slopeZ) {
+    Stamp s; s.type = Plateau; s.center = glm::vec2(x, z); s.radius = radius; s.height = height;
+    s.bank = bank; s.slope = glm::vec2(slopeX, slopeZ); return s;
+}
 Stamp Stamp::limit(float minX, float minZ, float maxX, float maxZ, float edgeWidth) const {
     Stamp s = *this;
     s.limited = true;
@@ -82,6 +86,14 @@ float Stamp::evaluate(float x, float z) const {
     case Pipe:
         h = curve * (across - line) * (across - line);
         break;
+    case Plateau: {
+        // full height (plus the top's tilt) out to `radius`, then an S-curve
+        // down to nothing over `bank`, so the lip and the foot are both rounded
+        float d = glm::length(glm::vec2(x, z) - center);
+        float top = height + slope.x * (x - center.x) + slope.y * (z - center.y);
+        h = top * (1.0f - smoothRamp(d, radius, radius + std::max(bank, 0.01f)));
+        break;
+    }
     }
     if (limited)
         h *= band(x, area.min.x, area.max.x, edge) * band(z, area.min.y, area.max.y, edge);
@@ -139,72 +151,144 @@ static void addBunker(Hole& h, float x, float z, float radius) {
     h.stamps.push_back(Stamp::bump(x, z, radius * 0.5f, -0.35f));
 }
 
-// The course: full-size golf holes. Units are meters
-// (gravity is 9.8), so a 150 m par 3 is about 165 yards. No walls: the fairway
-// (the rects) has a band of rough around it, and past that is out of bounds
-// (back to the last spot, +1 stroke). The ball starts each hole on a tee. The
-// ball is 0.4 m wide (about 10x real size so you can still see it), and the tee
-// and cup are scaled to match. Green, fairway, rough and sand each bounce and
+// a raised green: a plateau whose flat top holds the putting green (with a
+// collar of fairway around it), and the green's middle set from where it is.
+// Set the cup first. slopeX / slopeZ tilt the top (keep them under 0.025)
+static void raisedGreen(Hole& h, float x, float z, float greenR, float height, float bank,
+                        float slopeX = 0.0f, float slopeZ = 0.0f) {
+    h.stamps.push_back(Stamp::plateau(x, z, greenR + 1.5f, height, bank, slopeX, slopeZ));
+    h.greenRadius = greenR;
+    h.greenOffset = glm::vec2(x - h.cup.x, z - h.cup.z);
+}
+
+// what every hole on the course shares
+static Hole courseHole(const char* name, int par) {
+    Hole h;
+    h.name = name;
+    h.par = par;
+    h.tee = 0.15f;
+    h.cupRadius = 0.45f;
+    h.roughWidth = 15.0f;
+    h.start = glm::vec3(0, 0, 0);
+    h.startAim = 0.0f;
+    return h;
+}
+
+// The course: six full-size holes, every green raised on a plateau. Units are
+// meters (gravity is 9.8), so a 150 m par 3 is about 165 yards. No walls: the
+// fairway (the rects) has a band of rough around it, and past that is out of
+// bounds (back to the last spot, +1 stroke). The ball starts each hole on a tee.
+// The ball is 0.4 m wide (about 10x real size so you can still see it), and the
+// tee and cup are scaled to match. Green, fairway, rough and sand each bounce and
 // roll differently (GolfGame::feel).
+//
+// Raised greens are what make it hard: an approach that comes up short lands
+// on the bank and rolls back down, one that runs long drops off the back, and
+// the tops are tilted so putts break. Tour Average carries: driver 258 m,
+// 5-iron 182 m, PW 130 m.
 static std::vector<Hole> buildRealCourse() {
     std::vector<Hole> course;
 
-    // Hole 1: straight par 3, 150 m (164 yd), bunkers either side of the green
+    // Hole 1 "Overlook": par 4, 355 m. Down off a high tee into a valley,
+    // rolls in the landing zone, then up to a green tilted back to front
     {
-        Hole h;
-        h.name = "Par 3 - 164 yd";
-        h.par = 3;
-        h.tee = 0.15f;
-        h.cupRadius = 0.45f;
-        h.greenRadius = 15.0f;
-        h.roughWidth = 12.0f;
-        h.start = glm::vec3(0, 0, 0);
-        h.startAim = 0.0f;
-        h.cup = glm::vec3(0, 0, -150);
-        h.rects.push_back(Rect{ {-20, -175}, {20, 8} });
-        addBunker(h, -21, -146, 5.0f);   // left of the green
-        addBunker(h, 17, -134, 4.0f);    // short right
-        h.stamps.push_back(Stamp::bump(25, -150, 20, 1.0f)); 
+        Hole h = courseHole("Overlook - 388 yd", 4);
+        h.cup = glm::vec3(6, 0, -355);
+        h.rects.push_back(Rect{ {-24, -380}, {24, 8} });
+        h.stamps.push_back(Stamp::ramp('z', -15, -130, -6));             // the tee sits 6 m above the fairway
+        h.stamps.push_back(Stamp::rollers('z', 0.7f, 50.0f).limit(-30, -300, 30, -170, 15));
+        raisedGreen(h, 3, -356, 13, 2.2f, 8, 0.0f, -0.015f);             // back higher: holds, putts run toward you
+        addBunker(h, 19, -255, 6.0f);    // right side of the driving zone
+        addBunker(h, -13, -334, 5.0f);   // front left of the green
+        addBunker(h, 25, -352, 4.5f);    // right of the green
         course.push_back(h);
     }
 
-    // Hole 2: par 4 dogleg right, 250 m up then 110 m across (about 394 yd)
+    // Hole 2 "The Table": par 3, 154 m. The green sits on a mesa 4 m above a
+    // swale. Short rolls back into the hollow, wide falls into the sand at its foot
     {
-        Hole h;
-        h.name = "Dogleg Right - 394 yd";
-        h.par = 4;
-        h.tee = 0.15f;
-        h.cupRadius = 0.45f;
-        h.greenRadius = 15.0f;
-        h.roughWidth = 12.0f;
-        h.start = glm::vec3(0, 0, 0);
-        h.startAim = 0.0f;
-        h.cup = glm::vec3(110, 0, -250);
-        h.rects.push_back(Rect{ {-25, -280}, {25, 8} });     // first leg, 50 m wide
-        h.rects.push_back(Rect{ {25, -280}, {140, -220} });  // turn to the right
-        addBunker(h, 0, -270, 6.0f);     // through the corner: catches a drive that runs too far
-        addBunker(h, 33, -212, 5.0f);    // inside the corner: punishes cutting it
-        addBunker(h, 128, -232, 4.5f);   // behind the green on the right
+        Hole h = courseHole("The Table - 169 yd", 3);
+        h.cup = glm::vec3(-8, 0, -154);
+        h.rects.push_back(Rect{ {-26, -195}, {26, 8} });
+        h.stamps.push_back(Stamp::bump(0, -98, 17, -3.0f));              // the hollow in front
+        raisedGreen(h, -3, -160, 12.5f, 4.0f, 9, 0.016f, 0.0f);          // right side high: breaks left
+        addBunker(h, 15, -139, 5.0f);    // front right, at the foot of the bank
+        addBunker(h, -25, -158, 5.0f);   // left, under the pin
+        addBunker(h, 3, -189, 4.5f);     // long
         course.push_back(h);
     }
 
-    // Hole 3: straight par 5, 460 m (503 yd), with gentle rolls in the middle
+    // Hole 3 "Ridgeback": par 5, 466 m, dogleg left. A ridge crosses the
+    // fairway at the end of a good drive and lifts the rest of the hole 3 m.
+    // Over the trees in the corner is the short way home (flying over out of
+    // bounds is fine, landing in it isn't)
     {
-        Hole h;
-        h.name = "Par 5 - 503 yd";
-        h.par = 5;
-        h.tee = 0.15f;
-        h.cupRadius = 0.45f;
-        h.greenRadius = 15.0f;
-        h.roughWidth = 15.0f;
-        h.start = glm::vec3(0, 0, 0);
-        h.startAim = 0.0f;
-        h.cup = glm::vec3(0, 0, -460);
-        h.rects.push_back(Rect{ {-30, -490}, {30, 8} });
-        h.stamps.push_back(Stamp::rollers('z', 1.0f, 60.0f).limit(-40, -380, 40, -60, 20));
-        addBunker(h, 22, -270, 6.0f);    // fairway bunkers in the driving zone
-        addBunker(h, -24, -300, 6.0f);
-        addBunker(h, -18, -448, 5.0f);   // short left of the green
+        Hole h = courseHole("Ridgeback - 510 yd", 5);
+        h.cup = glm::vec3(-166, 0, -298);
+        h.rects.push_back(Rect{ {-25, -332}, {25, 8} });                 // first leg
+        h.rects.push_back(Rect{ {-195, -332}, {-25, -268} });            // turn left
+        h.stamps.push_back(Stamp::ramp('z', -160, -215, 3.0f));          // the ridge, and the shelf behind it
+        h.stamps.push_back(Stamp::rollers('x', 0.8f, 42.0f).limit(-150, -340, -40, -260, 12));
+        raisedGreen(h, -162, -300, 13.5f, 2.2f, 8, -0.016f, 0.0f);      // far side high
+        addBunker(h, -36, -258, 6.0f);   // inside the corner: punishes cutting it
+        addBunker(h, 12, -325, 6.0f);    // through the corner
+        addBunker(h, -98, -312, 5.5f);   // in the lay-up zone
+        addBunker(h, -140, -318, 5.0f);  // front left of the green
+        addBunker(h, -188, -284, 5.0f);  // long right
+        course.push_back(h);
+    }
+
+    // Hole 4 "Sidewinder": par 4, 398 m, dogleg right. The first leg leans
+    // right, so drives kick toward the corner bunker; a swale guards a green
+    // with a steep false front
+    {
+        Hole h = courseHole("Sidewinder - 435 yd", 4);
+        h.cup = glm::vec3(140, 0, -258);
+        h.rects.push_back(Rect{ {-25, -290}, {25, 8} });                 // first leg
+        h.rects.push_back(Rect{ {25, -290}, {165, -228} });              // turn right
+        h.stamps.push_back(Stamp::tilt(-0.045f, 0.0f).limit(-40, -300, 40, -40, 20)); // high left, low right
+        h.stamps.push_back(Stamp::bump(92, -260, 10, -2.2f));            // swale in front of the green
+        raisedGreen(h, 137, -260, 13, 2.6f, 6, 0.012f, 0.012f);
+        addBunker(h, 28, -218, 6.0f);    // inside the corner, where the slope feeds
+        addBunker(h, 123, -279, 4.5f);   // front left of the green
+        addBunker(h, 161, -262, 4.5f);   // long
+        course.push_back(h);
+    }
+
+    // Hole 5 "Pulpit": par 3, 124 m. Short, but from a high tee to a small,
+    // high green ringed with sand. The pin is tucked over the false front
+    {
+        Hole h = courseHole("Pulpit - 136 yd", 3);
+        h.cup = glm::vec3(4, 0, -124);
+        h.rects.push_back(Rect{ {-22, -158}, {22, 8} });
+        h.stamps.push_back(Stamp::plateau(0, 0, 8, 3.0f, 14));           // the tee box, 3 m up
+        h.stamps.push_back(Stamp::bump(0, -65, 22, -2.0f));              // hollow between
+        raisedGreen(h, 2, -130, 9.5f, 3.5f, 7, 0.0f, -0.02f);            // back high, fast toward the front
+        addBunker(h, -17, -121, 4.5f);
+        addBunker(h, 20, -118, 4.5f);
+        addBunker(h, -15, -146, 4.5f);
+        addBunker(h, 18, -145, 4.5f);
+        addBunker(h, 3, -105, 4.0f);     // under the false front
+        course.push_back(h);
+    }
+
+    // Hole 6 "Homeward": par 5, 511 m, climbing all the way. Rolling landing
+    // zone, cross bunkers to carry with the second, and a two-tier green with
+    // the pin on the top shelf
+    {
+        Hole h = courseHole("Homeward - 559 yd", 5);
+        h.cup = glm::vec3(4, 0, -511);
+        h.rects.push_back(Rect{ {-28, -540}, {28, 8} });
+        h.stamps.push_back(Stamp::tilt(0.0f, -0.008f));                  // rises 4 m over the hole
+        h.stamps.push_back(Stamp::rollers('z', 0.9f, 55.0f).limit(-35, -320, 35, -180, 20));
+        raisedGreen(h, 8, -502, 14, 2.0f, 8, 0.0f, -0.01f);
+        h.stamps.push_back(Stamp::plateau(5, -512, 6, 0.35f, 4));        // the top tier, at the back
+        addBunker(h, -20, -262, 6.0f);   // left side of the driving zone
+        addBunker(h, -10, -348, 5.0f);   // cross bunkers
+        addBunker(h, 13, -355, 5.5f);
+        addBunker(h, -17, -486, 5.0f);   // either side of the green
+        addBunker(h, 32, -500, 5.0f);
+        addBunker(h, 10, -472, 4.0f);    // short
         course.push_back(h);
     }
 
@@ -359,7 +443,7 @@ bool GolfGame::onGreen(float x, float z, float margin) const {
 Surface GolfGame::surfaceAt(float x, float z) const {
     const Hole& h = hole();
     glm::vec2 p(x, z);
-    if (h.greenRadius > 0.0f && glm::length(p - glm::vec2(h.cup.x, h.cup.z)) < h.greenRadius)
+    if (h.greenRadius > 0.0f && glm::length(p - greenCenter(h)) < h.greenRadius)
         return Surface::Green;
     for (const Bunker& b : h.bunkers)
         if (glm::length(p - b.center) < b.radius) return Surface::Sand;
@@ -604,9 +688,10 @@ void GolfGame::physicsStep() {
     // escaped the course somehow: put it back with a 1 stroke penalty.
     // Only once it's on the ground, so a shot can fly over the out of bounds
     // (the rough is still in play)
+    // (measured from the ground here, so holes with valleys below y = 0 work)
     bool lost = hole().autoWalls ? ballPos.y < ground - 20.0f
                                  : ((touching && surfaceAt(ballPos.x, ballPos.z) == Surface::OutOfBounds) ||
-                                    ballPos.y < -5.0f);
+                                    ballPos.y < ground - 5.0f);
     if (lost) {
         ballPos = lastRestPos;
         ballVel = glm::vec3(0.0f);
