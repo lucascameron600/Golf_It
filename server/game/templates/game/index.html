@@ -10,8 +10,6 @@
 {% endblock %}
 
 {% block end %}
-  <footer><span id="ws">WebSocket: connecting...</span></footer>
-
   <script>
     // settings for the game's loader (golf.js, made by Emscripten)
     const status = document.getElementById("status");
@@ -27,20 +25,4 @@
     };
   </script>
   <script src="{% static 'game/golf.js' %}" async></script>
-
-  <script>
-    // wss:// on the HTTPS Cloud Run URL, ws:// on localhost
-    const scheme = location.protocol === "https:" ? "wss" : "ws";
-    const socket = new WebSocket(`${scheme}://${location.host}/ws/echo/`);
-    const wsStatus = document.getElementById("ws");
-    let working = false;
-    socket.onopen = () => socket.send("hello");
-    socket.onmessage = (e) => {
-      working = true;
-      wsStatus.textContent = `WebSocket: working (server replied "${e.data}")`;
-    };
-    socket.onclose = () => {
-      if (!working) wsStatus.textContent = "WebSocket: could not connect";
-    };
-  </script>
 {% endblock %}
