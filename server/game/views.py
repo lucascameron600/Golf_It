@@ -11,6 +11,10 @@ def index(request):
     return render(request, "game/index.html")
 
 
+def about(request):
+    return render(request, "game/about.html")
+
+
 def join(request):
     join_form = JoinForm(request.POST or None)
     if join_form.is_valid():

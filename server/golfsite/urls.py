@@ -4,6 +4,7 @@ from game import api, views
 
 urlpatterns = [
     path("", views.index),
+    path("about/", views.about),
     path("join/", views.join),
     path("login/", views.user_login),
     path("logout/", views.user_logout),

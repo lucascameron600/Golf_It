@@ -1,0 +1,54 @@
+{% extends "game/base.html" %}
+
+{% block title %}How to play - Golf It{% endblock %}
+
+{% block content %}
+  <div class="panel wide about">
+    <h1>HOW TO PLAY</h1>
+
+    <p>Golf It is real golf on full-size holes. Get the ball in the cup in as few shots as you can.</p>
+
+    <h2>SWING</h2>
+    <ol>
+      <li>Click on the course and drag down. The farther you pull, the harder you hit.</li>
+      <li>Push back up past where you clicked to hit the ball.</li>
+      <li>Let go before that to cancel.</li>
+    </ol>
+    <p>Take about three times as long going back as coming through. Rushing sprays the ball.</p>
+
+    <h2>CONTROLS</h2>
+    <table>
+      <tr><td>Aim</td><td>A / D, arrow keys, or right-drag</td></tr>
+      <tr><td>Change club</td><td>Q / E</td></tr>
+      <tr><td>Zoom</td><td>Scroll</td></tr>
+      <tr><td>See the whole hole</td><td>Hold C</td></tr>
+      <tr><td>Fly the camera</td><td>F (WASD to move)</td></tr>
+      <tr><td>Next hole</td><td>Enter</td></tr>
+      <tr><td>Retry the hole (solo)</td><td>R</td></tr>
+      <tr><td>Main menu</td><td>Esc</td></tr>
+    </table>
+
+    <h2>TIPS</h2>
+    <ul>
+      <li>The ring on the course shows where the ball will land.</li>
+      <li>The game picks a club for each shot. Trust it at first.</li>
+      <li>Greens are raised: come up short and the ball rolls back.</li>
+      <li>On putts, read the slope yourself.</li>
+    </ul>
+
+    <h2>MODES</h2>
+    <ul>
+      <li><b>Solo:</b> play the course on your own.</li>
+      <li><b>Two player:</b> make a room and send the code to a friend, or share one computer.</li>
+    </ul>
+
+    <h2>WITH AN ACCOUNT</h2>
+    <ul>
+      <li><b>Leaderboard:</b> finished rounds are ranked against everyone and your friends.</li>
+      <li><b>Friends:</b> add people with their 8-digit friend code.</li>
+      <li><b>Player style:</b> pick how you play and your ball color on your account page.</li>
+    </ul>
+
+    <p class="switch"><a href="/">Back to the game</a></p>
+  </div>
+{% endblock %}
