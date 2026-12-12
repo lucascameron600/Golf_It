@@ -802,6 +802,9 @@ int main()
                 ImGui::Dummy(ImVec2(panelW, rowH - 10));  // item spacing adds the rest
             }
             ImGui::Dummy(ImVec2(0, 4));
+            if (accounts.signedIn && rows.empty())
+                smallText(muted, boardTab == 2 ? "No rounds yet. Finish a round to get on the board."
+                                               : "No rounds yet. Be the first to finish one.");
             if (!accounts.signedIn) {
                 smallText(muted, "Rounds go on the board once you have an account.");
                 ImGui::BeginDisabled();
