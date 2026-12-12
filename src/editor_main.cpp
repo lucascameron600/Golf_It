@@ -45,7 +45,7 @@ struct Handle {
     float scale;       // relative size
 };
 
-static const char* stampNames[] = { "Bump / bowl", "Ramp", "Rollers", "Tilt", "Halfpipe" };
+static const char* stampNames[] = { "Bump / bowl", "Ramp", "Rollers", "Tilt", "Halfpipe", "Plateau (raised green)" };
 
 // ---------- the editor ----------
 
@@ -159,7 +159,7 @@ struct Editor {
             hs.push_back({ {Kind::Bumper, i, 0}, {work.bumpers[i].center.x, work.bumpers[i].center.z}, {1.0f, 0.3f, 0.3f, 1}, 1.0f });
         for (int i = 0; i < (int)work.stamps.size(); ++i) {
             const Stamp& s = work.stamps[i];
-            if (s.type == Stamp::Bump)
+            if (s.type == Stamp::Bump || s.type == Stamp::Plateau)
                 hs.push_back({ {Kind::Stamp, i, 0}, s.center, {0.3f, 0.5f, 1.0f, 1}, 1.0f });
             if (s.limited) {
                 hs.push_back({ {Kind::Stamp, i, 3}, (s.area.min + s.area.max) * 0.5f, {0.5f, 0.8f, 1.0f, 1}, 0.9f });
@@ -618,6 +618,7 @@ int main()
                     if (ImGui::Selectable("Rollers"))     { s = Stamp::rollers('z', 1, 20).limit(c.x - 20, c.y - 30, c.x + 20, c.y + 30, 6); add = true; }
                     if (ImGui::Selectable("Tilt"))        { s = Stamp::tilt(0.1f, 0); add = true; }
                     if (ImGui::Selectable("Halfpipe"))    { s = Stamp::pipe('z', c.x, 0.05f); add = true; }
+                    if (ImGui::Selectable("Plateau (raised green)")) { s = Stamp::plateau(c.x, c.y, 16, 2, 8); add = true; }
                     if (add) {
                         w.stamps.push_back(s);
                         ed.selected = Selection{Kind::Stamp, (int)w.stamps.size() - 1, 0};
@@ -642,7 +643,9 @@ int main()
                 }
                 case Kind::Cup: {
                     glm::vec2 p(w.cup.x, w.cup.z); drag2("Cup x, z", p); w.cup.x = p.x; w.cup.z = p.y;
-                    ImGui::TextDisabled("Tip: put the cup in a small bowl stamp\nso it sits flat and funnels the ball in.");
+                    ed.changed |= ImGui::DragFloat("Green radius", &w.greenRadius, 0.1f, 0.0f, 60.0f);
+                    drag2("Green middle, from cup", w.greenOffset);
+                    ImGui::TextDisabled("Tip: put the cup in a small bowl stamp\nso it sits flat and funnels the ball in.\nMove the green's middle off the cup to\ntuck the pin near an edge.");
                     break;
                 }
                 case Kind::PathPoint:
@@ -682,7 +685,7 @@ int main()
                 case Kind::Stamp: {
                     Stamp& st = w.stamps[i];
                     int type = st.type;
-                    if (ImGui::Combo("Type", &type, stampNames, 5)) { st.type = (Stamp::Type)type; ed.changed = true; }
+                    if (ImGui::Combo("Type", &type, stampNames, 6)) { st.type = (Stamp::Type)type; ed.changed = true; }
                     switch (st.type) {
                     case Stamp::Bump:
                         drag2("Center x, z", st.center);
@@ -713,10 +716,19 @@ int main()
                         ed.changed |= ImGui::DragFloat("Center line", &st.line, 0.1f);
                         ed.changed |= ImGui::DragFloat("Curve", &st.curve, 0.001f, -1.0f, 1.0f, "%.3f");
                         break;
+                    case Stamp::Plateau:
+                        drag2("Center x, z", st.center);
+                        ed.changed |= ImGui::DragFloat("Top radius", &st.radius, 0.1f, 0.5f, 200.0f);
+                        ed.changed |= ImGui::DragFloat("Height", &st.height, 0.05f, -50.0f, 50.0f);
+                        ed.changed |= ImGui::DragFloat("Bank width", &st.bank, 0.1f, 0.5f, 100.0f);
+                        ed.changed |= ImGui::DragFloat("Top slope in x", &st.slope.x, 0.001f, -0.2f, 0.2f, "%.3f");
+                        ed.changed |= ImGui::DragFloat("Top slope in z", &st.slope.y, 0.001f, -0.2f, 0.2f, "%.3f");
+                        ImGui::TextDisabled("Flat top, sloping sides. Keep a green's top\nslope under 0.025 or putts never stop.\nThe rings show the top and the foot of the bank.");
+                        break;
                     }
                     if (ImGui::Checkbox("Only inside an area", &st.limited)) {
                         if (st.limited && st.area.max.x <= st.area.min.x) {
-                            glm::vec2 c = (st.type == Stamp::Bump) ? st.center : ed.snapPoint(ed.visibleCenter());
+                            glm::vec2 c = (st.type == Stamp::Bump || st.type == Stamp::Plateau) ? st.center : ed.snapPoint(ed.visibleCenter());
                             st.area = Rect{ c - glm::vec2(15), c + glm::vec2(15) };
                         }
                         ed.changed = true;
@@ -832,12 +844,15 @@ int main()
                         else                line({v, lo.y - 3}, {v, hi.y + 3}, cy);
                     }
                 }
-                if (st.type == Stamp::Bump) {
-                    // ring of 16 dots at the bump's radius
-                    for (int k = 0; k < 16; ++k) {
-                        float a = k * 6.2831853f / 16.0f;
-                        glm::vec2 p = st.center + glm::vec2(std::cos(a), std::sin(a)) * st.radius;
-                        ed.renderer.drawSphere(glm::vec3(p.x, Y(p), p.y), glm::vec3(size * 0.35f), cy);
+                if (st.type == Stamp::Bump || st.type == Stamp::Plateau) {
+                    // ring of 16 dots at the bump's radius (a plateau gets a second ring at the foot of its bank)
+                    for (float rr : { st.radius, st.type == Stamp::Plateau ? st.radius + st.bank : -1.0f }) {
+                        if (rr < 0.0f) continue;
+                        for (int k = 0; k < 16; ++k) {
+                            float a = k * 6.2831853f / 16.0f;
+                            glm::vec2 p = st.center + glm::vec2(std::cos(a), std::sin(a)) * rr;
+                            ed.renderer.drawSphere(glm::vec3(p.x, Y(p), p.y), glm::vec3(size * 0.35f), cy);
+                        }
                     }
                 }
             }

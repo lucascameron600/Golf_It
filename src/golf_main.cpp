@@ -3,10 +3,10 @@
 // Solo, or Two Player, where two people take turns
 // shot by shot. Two player is online in the browser version (one makes a room,
 // the other joins with its code; see online.h), or both at one computer.
-// Controls: A/D or Left/Right = aim,
-//           hold both mouse buttons and swipe down then up = swing
+// Controls: A/D or Left/Right = aim, right-drag = aim,
+//           click and drag down, then push back up = swing
 //           (how far you pull down = power; aim for 3 beats back, 1 beat through),
-//           left-drag = aim, scroll = zoom,
+//           scroll = zoom,
 //           F = free view (WASD fly, drag to look) and back,
 //           Q / E = longer / shorter club (the game suggests one before each shot),
 //           hold C = overview camera, R = restart hole (solo), Enter = next hole,
@@ -32,6 +32,17 @@
 #include "imgui.h"
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
+
+// The Settings panel (player pick, controls list, tuning sliders) is for working
+// on the game, so the website build leaves it out. Override with
+// -DSHOW_SETTINGS=1 (show it on the web) or -DSHOW_SETTINGS=0 (hide it on desktop).
+#ifndef SHOW_SETTINGS
+#  ifdef __EMSCRIPTEN__
+#    define SHOW_SETTINGS 0
+#  else
+#    define SHOW_SETTINGS 1
+#  endif
+#endif
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
@@ -512,9 +523,11 @@ int main()
 
     // tips along the bottom of the main screen, one per hole of the flyover
     const char* tips[] = {
+        "Click and drag down, then push up to swing. Let go to cancel.",
         "Take three times as long going back as coming through.",
-        "Pull back farther for more power. The red mark is full power.",
-        "Lean the push left or right to start the ball that way.",
+        "Every green is raised. Come up short and the bank sends it back.",
+        "The ring shows where the ball lands. Putts show distance only: read the break.",
+        "Right-drag or A / D to aim. Lean the push to start the ball left or right.",
         "Hold C for an overview of the hole.",
         "Q and E change clubs. The game suggests one before each shot.",
         "Press F to fly the camera around and read the hole.",
@@ -949,21 +962,23 @@ int main()
             if (down(GLFW_KEY_SPACE)) freePos.y += move;
             if (down(GLFW_KEY_LEFT_CONTROL)) freePos.y -= move;
             freePos.y = std::max(freePos.y, game.groundHeight(freePos.x, freePos.z) + 0.5f);  // stay above the grass
-        } else if (!io.WantCaptureMouse && !io.MouseDown[1]) {  // not while using the panel or swinging
-            // left-drag sideways aims (the camera sits behind the aim line, so it
-            // turns with the aim); scroll zooms
-            if (io.MouseDown[0]) aimAngle += io.MouseDelta.x * (fine ? 0.001f : 0.005f);  // radians per pixel
+        } else if (!io.WantCaptureMouse && !swinging) {  // not while using the panel or swinging
+            // right-drag sideways aims (the camera sits behind the aim line, so it
+            // turns with the aim); scroll zooms. The left button is the swing
+            if (io.MouseDown[1]) aimAngle += io.MouseDelta.x * (fine ? 0.001f : 0.005f);  // radians per pixel
             camDistance = std::clamp(camDistance - io.MouseWheel, 4.0f, 25.0f);
         }
 
-        // mouse swing: hold both buttons, pull down for the backswing, then push
-        // back up past where you started; that's impact. Letting go of either button
-        // cancels it. Power is how far you pulled back: 30% of the window height is
-        // full power, so it feels the same at any window size. Screen y grows
-        // downward, so "down" is a bigger y.
+        // mouse swing: click anywhere on the course and drag down for the
+        // backswing, then push back up past where you clicked; that's impact.
+        // Letting go before then cancels it. Power is how far you pulled back:
+        // 30% of the window height is full power, so it feels the same at any
+        // window size. Screen y grows downward, so "down" is a bigger y.
+        // (The swing only starts on a fresh click, so holding the button down
+        // from a HUD button or the last shot never starts one by itself.)
         float fullSwing = io.DisplaySize.y * 0.3f;
-        bool bothButtons = io.MouseDown[0] && io.MouseDown[1];
-        if (!swinging && !freeView && bothButtons && !io.WantCaptureMouse && game.state() == BallState::Ready &&
+        bool held = io.MouseDown[0];
+        if (!swinging && !freeView && io.MouseClicked[0] && !io.WantCaptureMouse && game.state() == BallState::Ready &&
             switchTimer < 0.0f && myTurn()) {  // two player: not while the turn is passing
             swinging = true;
             swingStart = swingTop = io.MousePos;
@@ -975,7 +990,7 @@ int main()
             // a few pixels of slack so hand jitter doesn't start a clock. The move
             // began during the last frame, hence now - dt
             if (downStartTime < 0.0f && swingTop.y - m.y > 3.0f) downStartTime = now - dt;
-            if (!bothButtons || game.state() != BallState::Ready) {
+            if (!held || game.state() != BallState::Ready) {
                 swinging = false;                    // let go before impact: no shot
                 power = 0.0f;
             } else if (m.y > swingTop.y) {
@@ -1047,8 +1062,11 @@ int main()
             const Hole& h = game.hole();
             glm::vec3 b = game.ballPosition();
             float toPin = glm::length(glm::vec2(h.cup.x - b.x, h.cup.z - b.z));
-            bool putting = h.greenRadius == 0.0f || toPin < h.greenRadius;
+            bool putting = h.greenRadius == 0.0f || game.surfaceAt(b.x, b.z) == Surface::Green;
             selectSlot(suggestClub(clubs, bag, toPin, putting));
+            // after the tee shot, face the flag (the tee keeps the hole's own aim,
+            // which on a dogleg points down the fairway). A / D, right-drag fine-tune it
+            if (game.strokes() > 0 && toPin > 0.01f) aimAngle = std::atan2(h.cup.x - b.x, -(h.cup.z - b.z));
             needClub = false;
         }
 
@@ -1117,6 +1135,7 @@ int main()
         ImGui::NewFrame();
         const ImVec2 screen = io.DisplaySize;
 
+#if SHOW_SETTINGS
         // Settings (top right, folded up to start): player, controls, tuning.
         ImGui::SetNextWindowPos(ImVec2(screen.x - 16, 16), ImGuiCond_Always, ImVec2(1, 0));  // grows leftward when opened
         ImGui::SetNextWindowCollapsed(true, ImGuiCond_FirstUseEver);
@@ -1138,12 +1157,16 @@ int main()
         else
             ImGui::Text("Putt: full power %.1f m/s", game.maxHitSpeed);
         if (ImGui::CollapsingHeader("Controls")) {
-            ImGui::BulletText("A / D or arrows: aim (hold Shift for fine aim)");
-            ImGui::BulletText("Left-drag: aim, scroll: zoom");
+            ImGui::BulletText("A / D or arrows, or right-drag: aim (hold Shift for fine aim)");
+            ImGui::BulletText("Scroll: zoom");
             ImGui::BulletText("F: free view (WASD fly, drag to look, Space / Ctrl up / down,");
             ImGui::BulletText("   Shift faster, arrows aim); F again: back behind the ball");
-            ImGui::BulletText("Hold both mouse buttons: pull down, push up to hit");
+            ImGui::BulletText("Swing: click and drag down, then push up past the line to hit");
             ImGui::BulletText("Pull back farther for more power (red mark = full)");
+            ImGui::BulletText("Let go before the line to cancel");
+            ImGui::BulletText("The ring is where the ball comes down, and how far");
+            ImGui::BulletText("   a good swing can stray. Putts show distance only:");
+            ImGui::BulletText("   read the slope yourself");
             ImGui::BulletText("Lean the push left/right to start the ball left/right");
             ImGui::BulletText("Tempo: take 3x as long going back as coming through");
             ImGui::BulletText("Bad timing sprays the shot; long clubs spray the most");
@@ -1189,6 +1212,7 @@ int main()
             ImGui::SliderFloat("Power spread", &swingTuning.powerSpread, 0.0f, 0.05f);
         }
         ImGui::End();
+#endif  // SHOW_SETTINGS
 
         // TV-style boxes: navy, no title bars, fixed in place
         const Hole& h = game.hole();
@@ -1326,7 +1350,7 @@ int main()
             ImGui::TextDisabled("%.1f DEG %s", std::fabs(lastPathDeg), lastPathDeg >= 0 ? "RIGHT" : "LEFT");
             showTempo();
         } else {
-            if (myTurn()) ImGui::Text("Hold both mouse buttons, pull down, push up to swing");
+            if (myTurn()) ImGui::Text("Click and drag down, then push up to swing   (right-drag or A / D to aim)");
             else ImGui::Text("Waiting for %s to swing...", playerName(whoseTurn).c_str());
         }
         ImGui::PopFont();
@@ -1411,43 +1435,96 @@ int main()
             under->AddText(ImVec2(p0.x + 13, p0.y - 8), IM_COL32(255, 255, 255, 235), label);
         }
 
-        // shot preview: play the shot out on a copy of the game (like the editor's
-        // bot does), so it uses the exact same physics and ground as the real one.
-        // Full power until you swing, then however far you've pulled back.
-        // It shows the shot you're aiming at: a crooked push, tempo and club scatter
-        // still move the real one.
+        // target marker: where this shot comes down, not the whole flight. A
+        // ring on the ground at the landing spot, as big as a good swing's
+        // spread with this club (1.5 standard deviations of the aim and power
+        // scatter), and a pin above it with the carry. It shows the full-power
+        // carry until you swing, then follows the power as you pull back. It
+        // says nothing about the bounce and roll, so reading the slopes around a
+        // raised green is up to you. Putts only get a ring at how far the putt
+        // would roll on flat ground, straight down the aim line: no break.
         if (game.state() == BallState::Ready && !courseDone && switchTimer < 0.0f && myTurn()) {
-            GolfGame sim = game;
-            sim.hit(aimAngle, swinging ? std::max(power, 0.02f) : 1.0f);
-            std::vector<glm::vec3> path;
-            int landAt = -1;  // index of the first touchdown after flying
-            bool flew = false;
-            for (int f = 0; f < 60 * 12 && sim.state() == BallState::Rolling; f++) {
-                sim.update(1.0f / 60.0f);
-                if (sim.wasReset()) break;  // it would go out of bounds: show up to there
-                glm::vec3 q = sim.ballPosition();
-                path.push_back(q);
-                float above = q.y - sim.ballRadius() - sim.groundHeight(q.x, q.z);
-                if (above > 0.5f) flew = true;
-                if (flew && landAt < 0 && above < 0.06f) landAt = (int)path.size() - 1;
+            const float shotPower = swinging ? std::max(power, 0.02f) : 1.0f;
+            const glm::vec3 b = game.ballPosition();
+            const glm::vec3 fwd(std::sin(aimAngle), 0.0f, -std::cos(aimAngle));
+            const glm::vec3 right(std::cos(aimAngle), 0.0f, std::sin(aimAngle));
+            const float speed0 = std::sqrt(shotPower) * game.maxHitSpeed;
+            const bool putt = game.launchAngle <= 0.0f;
+            glm::vec3 target;
+            float across, along;  // ring half-widths (m) across and along the aim
+            char label[24];
+            if (!putt) {
+                // the flight is a plain arc (no air), so step it the way the game
+                // does (same 1/120 s steps) until it meets the ground
+                glm::vec3 p = b;
+                glm::vec3 v = (fwd * std::cos(game.launchAngle) + glm::vec3(0, 1, 0) * std::sin(game.launchAngle)) * speed0;
+                const float step = 1.0f / 120.0f;
+                for (int i = 0; i < 120 * 30; i++) {
+                    v.y -= 9.8f * step;
+                    p += v * step;
+                    if (v.y < 0.0f && p.y < game.groundHeight(p.x, p.z) + game.ballRadius()) break;
+                }
+                target = p;
+                float carry = glm::length(glm::vec2(p.x - b.x, p.z - b.z));
+                across = std::max(1.5f, carry * std::tan(glm::radians(clubSpread(swingTuning, clubs, bag[bagSlot]))) * 1.5f);
+                along = std::max(1.5f, carry * swingTuning.powerSpread * 1.5f);
+                std::snprintf(label, sizeof(label), "%.0f YD", carry * yd);
+            } else {
+                // a putt on flat ground: the turf here slows it at rollDecel, plus grass drag
+                const SurfaceFeel& f = game.feelAt(b.x, b.z);
+                float v = speed0, dist = 0.0f;
+                const float step = 1.0f / 120.0f;
+                while (v > 0.0f && dist < 400.0f) {
+                    v -= (f.rollDecel + f.rollDrag * v * v) * step;
+                    dist += std::max(v, 0.0f) * step;
+                }
+                target = b + fwd * dist;
+                across = along = std::max(0.6f, dist * std::tan(glm::radians(swingTuning.putterSpread)) * 1.5f);
+                std::snprintf(label, sizeof(label), "%.0f FT", dist / 0.3048f);
             }
-            // white dots through the air, smaller ones along the roll, and a faint
-            // shadow on the ground under the flight so you can see how far it goes
-            int step = std::max(1, (int)path.size() / 45);
-            for (int i = 0; i < (int)path.size(); i += step) {
-                bool rolling = landAt >= 0 && i > landAt;
-                glm::vec3 q = path[i];
-                if (!rolling && toScreen(glm::vec3(q.x, sim.groundHeight(q.x, q.z), q.z), p0))
-                    under->AddCircleFilled(p0, 1.5f, IM_COL32(20, 40, 20, 110));
-                if (toScreen(q, p0))
-                    under->AddCircleFilled(p0, rolling ? 2.0f : 3.0f, IM_COL32(255, 255, 255, rolling ? 140 : 210));
-            }
-            if (landAt >= 0 && toScreen(path[landAt], p0)) {
-                under->AddCircle(p0, 8.0f, IM_COL32(255, 255, 255, 210), 0, 2.0f);
-                char label[16];
-                std::snprintf(label, sizeof(label), "%.0f yd",
-                              glm::length(glm::vec2(path[landAt].x - ball.x, path[landAt].z - ball.z)) * yd);
-                under->AddText(ImVec2(p0.x + 12, p0.y - 8), IM_COL32(255, 255, 255, 210), label);
+            target.y = game.groundHeight(target.x, target.z);
+
+            // The ring is an oval on screen spanned by where its four ends land on
+            // the ground, so it leans with a sidehill. From the low camera behind
+            // the ball a far ring is seen almost edge on, a thin sliver, so it's
+            // kept at least a third as deep as it is wide (its width, the
+            // left-right spread, stays true)
+            auto onGround = [&](glm::vec3 q) { return glm::vec3(q.x, game.groundHeight(q.x, q.z) + 0.05f, q.z); };
+            ImVec2 c, l, r, n, f;
+            if (toScreen(onGround(target), c) && toScreen(onGround(target - right * across), l) &&
+                toScreen(onGround(target + right * across), r) && toScreen(onGround(target - fwd * along), n) &&
+                toScreen(onGround(target + fwd * along), f)) {
+                glm::vec2 A((r.x - l.x) * 0.5f, (r.y - l.y) * 0.5f);   // half the width, on screen
+                glm::vec2 B((f.x - n.x) * 0.5f, (f.y - n.y) * 0.5f);   // half the depth (points away, up the screen)
+                glm::vec2 up = glm::length(A) > 0.001f ? glm::normalize(glm::vec2(A.y, -A.x)) : glm::vec2(0, -1);
+                if (up.y > 0.0f) up = -up;                              // the side of A that faces up the screen
+                float depth = glm::dot(B, up), want = std::max(glm::length(A) * 0.34f, 7.0f);
+                if (depth < want) B += up * (want - depth);
+                const int sides = 48;
+                std::vector<ImVec2> ring, inner;
+                for (int i = 0; i < sides; i++) {
+                    float t = 6.2831853f * i / sides;
+                    glm::vec2 q = A * std::cos(t) + B * std::sin(t);
+                    ring.push_back(ImVec2(c.x + q.x, c.y + q.y));
+                    inner.push_back(ImVec2(c.x + q.x * 0.45f, c.y + q.y * 0.45f));  // half-size ring
+                }
+                const ImU32 fill = IM_COL32(255, 255, 255, 46), edge = IM_COL32(255, 255, 255, 225);
+                const ImU32 gold = IM_COL32(255, 210, 60, 255);
+                under->AddConvexPolyFilled(ring.data(), (int)ring.size(), fill);
+                under->AddPolyline(ring.data(), (int)ring.size(), edge, ImDrawFlags_Closed, 2.0f);
+                // the inner ring makes it read as a target and not a blob
+                under->AddPolyline(inner.data(), (int)inner.size(), IM_COL32(255, 255, 255, 120), ImDrawFlags_Closed, 1.5f);
+                under->AddCircleFilled(c, 3.0f, gold);
+                // pin: a short stem up from the middle and the distance on a tag,
+                // so the target is easy to find even far down the fairway
+                ImVec2 top(c.x, c.y - 34.0f);
+                under->AddLine(c, top, gold, 2.0f);
+                ImFont* tagFont = hudFont ? hudFont : ImGui::GetFont();
+                ImVec2 ts = tagFont->CalcTextSizeA(15.0f, FLT_MAX, 0.0f, label);
+                ImVec2 t0(top.x - ts.x * 0.5f - 8.0f, top.y - ts.y - 6.0f), t1(top.x + ts.x * 0.5f + 8.0f, top.y);
+                under->AddRectFilled(t0, t1, IM_COL32(10, 23, 51, 225), 4.0f);
+                under->AddRect(t0, t1, gold, 4.0f, 0, 1.5f);
+                under->AddText(tagFont, 15.0f, ImVec2(t0.x + 8.0f, t0.y + 3.0f), IM_COL32(255, 255, 255, 255), label);
             }
         }
 

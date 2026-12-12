@@ -308,7 +308,7 @@ void GolfRenderer::buildHole(const GolfGame& game) {
     };
     // putting green around the cup, and the bunkers
     std::vector<GLfloat> putting, sandVerts;
-    pushDisc(putting, glm::vec2(h.cup.x, h.cup.z), h.greenRadius);
+    pushDisc(putting, greenCenter(h), h.greenRadius);
     for (const Bunker& bk : h.bunkers) pushDisc(sandVerts, bk.center, bk.radius);
     puttingGreen.upload(putting);
     sand.upload(sandVerts);

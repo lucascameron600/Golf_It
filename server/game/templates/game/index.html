@@ -3,7 +3,7 @@
 
 {% block content %}
     <div class="frame">
-      <!-- the game draws here; right-click is blocked so the swing doesn't open a menu -->
+      <!-- the game draws here; right-click is blocked so right-drag aiming doesn't open a menu -->
       <canvas id="canvas" width="1280" height="800" oncontextmenu="event.preventDefault()"></canvas>
     </div>
     <p id="status" class="status">Loading the course...</p>
@@ -21,7 +21,7 @@
       locateFile: (file) => "{% static 'game/' %}" + file,
       // golf.js reports download progress here, then "" once the game is running
       setStatus: (text) => {
-        status.textContent = text || "Hold both mouse buttons, pull down, then push up to swing.";
+        status.textContent = text || "Click and drag down, then push up to swing.";
       },
       onAbort: () => { status.textContent = "The game stopped with an error (see the browser console)."; },
     };
