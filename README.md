@@ -49,11 +49,3 @@ To try online play on your own computer, build and run the website image (see
 in one and join it from the other.
 
 Room server tests: `cd server` then `python manage.py test game`
-
-# TODO
-
-- We should make a agents.md file 
-
-# NOTES
-
-- build any new features on a different branch main branch should only be for fully tested code
