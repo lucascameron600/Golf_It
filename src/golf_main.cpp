@@ -33,6 +33,17 @@
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
 
+// The Settings panel (player pick, controls list, tuning sliders) is for working
+// on the game, so the website build leaves it out. Override with
+// -DSHOW_SETTINGS=1 (show it on the web) or -DSHOW_SETTINGS=0 (hide it on desktop).
+#ifndef SHOW_SETTINGS
+#  ifdef __EMSCRIPTEN__
+#    define SHOW_SETTINGS 0
+#  else
+#    define SHOW_SETTINGS 1
+#  endif
+#endif
+
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #include <functional>
@@ -1087,6 +1098,7 @@ int main()
         ImGui::NewFrame();
         const ImVec2 screen = io.DisplaySize;
 
+#if SHOW_SETTINGS
         // Settings (top right, folded up to start): player, controls, tuning.
         ImGui::SetNextWindowPos(ImVec2(screen.x - 16, 16), ImGuiCond_Always, ImVec2(1, 0));  // grows leftward when opened
         ImGui::SetNextWindowCollapsed(true, ImGuiCond_FirstUseEver);
@@ -1163,6 +1175,7 @@ int main()
             ImGui::SliderFloat("Power spread", &swingTuning.powerSpread, 0.0f, 0.05f);
         }
         ImGui::End();
+#endif  // SHOW_SETTINGS
 
         // TV-style boxes: navy, no title bars, fixed in place
         const Hole& h = game.hole();
