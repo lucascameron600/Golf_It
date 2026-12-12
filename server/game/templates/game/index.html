@@ -1,17 +1,16 @@
-{% load static %}<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Golf It</title>
-  <link rel="stylesheet" href="{% static 'game/style.css' %}">
-</head>
-<body>
-  <h1>Golf It</h1>
-  <!-- the game draws here; right-click is blocked so the swing doesn't open a menu -->
-  <canvas id="canvas" width="1280" height="800" oncontextmenu="event.preventDefault()"></canvas>
-  <p id="status">Loading the course...</p>
-  <p id="ws">WebSocket: connecting...</p>
+{% extends "game/base.html" %}
+{% load static %}
+
+{% block content %}
+    <div class="frame">
+      <!-- the game draws here; right-click is blocked so right-drag aiming doesn't open a menu -->
+      <canvas id="canvas" width="1280" height="800" oncontextmenu="event.preventDefault()"></canvas>
+    </div>
+    <p id="status" class="status">Loading the course...</p>
+{% endblock %}
+
+{% block end %}
+  <footer><span id="ws">WebSocket: connecting...</span></footer>
 
   <script>
     // settings for the game's loader (golf.js, made by Emscripten)
@@ -22,7 +21,7 @@
       locateFile: (file) => "{% static 'game/' %}" + file,
       // golf.js reports download progress here, then "" once the game is running
       setStatus: (text) => {
-        status.textContent = text || "Hold both mouse buttons, pull down, then push up to swing.";
+        status.textContent = text || "Click and drag down, then push up to swing.";
       },
       onAbort: () => { status.textContent = "The game stopped with an error (see the browser console)."; },
     };
@@ -44,5 +43,4 @@
       if (!working) wsStatus.textContent = "WebSocket: could not connect";
     };
   </script>
-</body>
-</html>
+{% endblock %}

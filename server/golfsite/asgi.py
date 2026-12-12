@@ -18,12 +18,14 @@ from channels.routing import ProtocolTypeRouter, URLRouter  # noqa: E402
 from channels.security.websocket import AllowedHostsOriginValidator  # noqa: E402
 from django.urls import path  # noqa: E402
 
-from game.consumers import EchoConsumer  # noqa: E402
+from game.consumers import EchoConsumer, RoomConsumer  # noqa: E402
 
 application = ProtocolTypeRouter({
     "http": django_app,
     # only accept sockets opened by pages on our own site (ALLOWED_HOSTS)
     "websocket": AllowedHostsOriginValidator(URLRouter([
         path("ws/echo/", EchoConsumer.as_asgi()),
+        # two player rooms: "new" makes one, a code joins one
+        path("ws/room/<str:code>/", RoomConsumer.as_asgi()),
     ])),
 })

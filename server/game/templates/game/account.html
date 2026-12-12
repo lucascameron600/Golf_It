@@ -1,0 +1,32 @@
+{% extends "game/base.html" %}
+
+{% block title %}Account - Golf It{% endblock %}
+
+{% block content %}
+  <div class="panel wide">
+    <h1>ACCOUNT</h1>
+
+    <div class="stats">
+      <div><b>{{ request.user.wins }}</b>WINS</div>
+      <div><b>{{ request.user.losses }}</b>LOSSES</div>
+      <div><b>{{ request.user.points }}</b>POINTS</div>
+    </div>
+    <p class="code">FRIEND CODE <b>{{ request.user.friend_code }}</b></p>
+
+    <form method="post">
+      <h2>PROFILE</h2>
+      {% csrf_token %}
+      {{ profile_form.as_p }}
+      <button type="submit" name="save_profile">SAVE</button>
+    </form>
+
+    <form method="post">
+      <h2>PASSWORD</h2>
+      {% csrf_token %}
+      {{ password_form.as_p }}
+      <button type="submit" name="change_password">CHANGE PASSWORD</button>
+    </form>
+
+    <p class="switch"><a href="/logout/">Log out</a></p>
+  </div>
+{% endblock %}

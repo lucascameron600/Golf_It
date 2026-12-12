@@ -1,9 +1,153 @@
-body { margin: 0; min-height: 100vh; display: grid; place-content: center;
-       justify-items: center; text-align: center; font-family: system-ui, sans-serif;
-       background: #1f5f2e; color: #fff; }
-h1 { font-size: 2rem; margin: 0.5rem 0; }
-p { margin: 0.4rem 0; }
+/* The page around the game: the same sunset as the game's main screen, so
+   the canvas looks like a window onto the course instead of a box on green. */
+:root {
+  --navy: #0b1730;
+  --gold: #ffd133;
+  --muted: rgba(255, 255, 255, 0.65);
+  --faint: rgba(255, 255, 255, 0.35);
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: #fff;
+  /* dusk at the top down to a warm horizon */
+  background: linear-gradient(180deg, #101d45 0%, #2c2f63 30%, #7a4f78 55%, #e48a6a 76%, #f7c58a 100%) fixed;
+  overflow-x: hidden;
+}
+
+/* ---------- the backdrop: sun, clouds and hills, behind everything ---------- */
+.scenery { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+
+.sun {
+  position: absolute; left: 88%; bottom: 22vh;
+  width: 420px; height: 420px; margin: 0 0 -210px -210px; border-radius: 50%;
+  /* the disc, then a soft glow fading out around it */
+  background: radial-gradient(circle, #fff5d8 0 11%, rgba(255, 220, 160, 0.75) 12.5%, rgba(255, 180, 110, 0.35) 30%, rgba(255, 160, 100, 0) 70%);
+}
+
+/* soft low-poly-ish clouds: a pill with two puffs on top, drifting slowly across */
+.cloud {
+  position: absolute; left: -260px; width: 200px; height: 34px; border-radius: 34px;
+  background: rgba(255, 214, 196, 0.55);
+  animation: drift 140s linear infinite;
+}
+.cloud::before, .cloud::after { content: ""; position: absolute; background: inherit; border-radius: 50%; }
+.cloud::before { width: 80px; height: 64px; left: 34px; top: -36px; }
+.cloud::after  { width: 64px; height: 50px; left: 96px; top: -24px; }
+.cloud.c1 { top: 14vh; }
+.cloud.c2 { top: 26vh; transform: scale(0.7); animation-duration: 190s; animation-delay: -80s; opacity: 0.8; }
+.cloud.c3 { top: 8vh;  transform: scale(1.25); animation-duration: 240s; animation-delay: -170s; opacity: 0.6; }
+@keyframes drift { to { left: 110vw; } }
+
+.hills {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 36vh;
+  background: url("hills.svg") left bottom / auto 100% repeat-x;  /* keeps the trees' shape on any width */
+}
+
+/* ---------- header ---------- */
+.top {
+  width: 100%; max-width: 1312px; padding: 18px 16px 14px;
+  display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap;
+}
+.brand {
+  display: inline-flex; align-items: center; gap: 12px;
+  font-size: 1.9rem; font-weight: 800; letter-spacing: 0.02em;
+  color: #fff; text-decoration: none;
+}
+/* the logo's golf ball */
+.brand .ball {
+  width: 30px; height: 30px; border-radius: 50%; flex: none; align-self: center;
+  background:
+    radial-gradient(circle at 38% 34%, #b9bfc9 0 2px, transparent 2.5px),
+    radial-gradient(circle at 60% 30%, #b9bfc9 0 2px, transparent 2.5px),
+    radial-gradient(circle at 30% 58%, #b9bfc9 0 2px, transparent 2.5px),
+    radial-gradient(circle at 54% 54%, #b9bfc9 0 2px, transparent 2.5px),
+    radial-gradient(circle at 70% 70%, #b9bfc9 0 2px, transparent 2.5px),
+    radial-gradient(circle at 35% 30%, #ffffff, #d9dde4 70%, #b8bec8);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+.tagline { color: var(--muted); font-size: 0.95rem; font-weight: 600; }
+.tagline::before {
+  content: ""; display: inline-block; width: 28px; height: 3px; margin-right: 12px;
+  vertical-align: middle; background: var(--gold); border-radius: 2px;
+}
+
+/* who's logged in, on the right of the header */
+.account { margin-left: auto; display: flex; gap: 16px; font-size: 0.95rem; font-weight: 700; }
+.account a { color: var(--gold); text-decoration: none; }
+
+/* ---------- the game ---------- */
+main { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 0 16px; }
+
+.frame {
+  border-radius: 14px; overflow: hidden; line-height: 0;
+  box-shadow: 0 30px 80px rgba(5, 10, 25, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
 /* shrink the 1280x800 game to fit the window, keeping its shape */
-canvas { display: block; max-width: 100vw; max-height: 80vh; width: auto; height: auto;
-         background: #000; }
-#ws { opacity: 0.7; font-size: 0.9rem; }
+canvas {
+  display: block; width: auto; height: auto;
+  max-width: calc(100vw - 32px); max-height: calc(100vh - 150px);
+  background: #000;
+}
+
+/* loading progress, then how to swing */
+.status {
+  margin: 0; padding: 8px 16px; border-radius: 999px;
+  background: rgba(11, 23, 48, 0.72); border: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 0.9rem; font-weight: 600; color: var(--muted);
+  backdrop-filter: blur(6px);
+}
+
+/* ---------- panels: join, login and account pages, like the game's menu ---------- */
+.panel {
+  width: min(420px, calc(100vw - 32px)); margin-top: 6vh; padding: 28px 28px 22px;
+  border-radius: 14px; background: rgba(11, 23, 48, 0.82);
+  box-shadow: 0 30px 80px rgba(5, 10, 25, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+}
+.panel h1 { margin: 0 0 18px; font-size: 1.6rem; font-weight: 800; letter-spacing: 0.04em; }
+.panel h1::after {
+  content: ""; display: block; width: 28px; height: 3px; margin-top: 10px;
+  background: var(--gold); border-radius: 2px;
+}
+.panel label { display: block; margin-bottom: 6px; font-size: 0.8rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.panel input {
+  width: 100%; padding: 10px 12px; border-radius: 8px; font: inherit; color: #fff;
+  background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.18);
+}
+.panel input:focus { outline: none; border-color: var(--gold); }
+.panel button {
+  width: 100%; margin-top: 6px; padding: 12px; border: 0; border-radius: 8px; cursor: pointer;
+  font: inherit; font-weight: 800; letter-spacing: 0.06em; color: #fff; background: #2e9e3e;
+}
+.panel button:hover { background: #36b548; }
+.panel .errorlist { margin: 0 0 8px; padding: 0; list-style: none; color: #ff8a80; font-size: 0.85rem; }
+.panel .helptext { display: block; margin-top: 6px; font-size: 0.78rem; color: var(--faint); }
+.panel .switch { margin: 16px 0 0; font-size: 0.9rem; color: var(--muted); text-align: center; }
+.panel a { color: var(--gold); }
+/* the account page: wider, with the record and friend code on top */
+.panel.wide { width: min(520px, calc(100vw - 32px)); }
+.panel h2 { margin: 26px 0 12px; font-size: 0.95rem; font-weight: 800; letter-spacing: 0.08em; color: var(--gold); }
+.stats { display: flex; gap: 10px; }
+.stats div {
+  flex: 1; padding: 12px 0; border-radius: 8px; text-align: center;
+  background: rgba(255, 255, 255, 0.06); font-size: 0.72rem; font-weight: 700; color: var(--muted); letter-spacing: 0.08em;
+}
+.stats b { display: block; font-size: 1.6rem; color: #fff; }
+.code { margin: 14px 0 0; font-size: 0.8rem; font-weight: 700; color: var(--muted); letter-spacing: 0.08em; }
+.code b { margin-left: 10px; font-size: 1.3rem; color: var(--gold); letter-spacing: 0.12em; }
+
+footer { margin-top: auto; padding: 18px 16px 14px; font-size: 0.78rem; color: var(--faint); }
+
+@media (prefers-reduced-motion: reduce) {
+  .cloud { animation: none; left: 12vw; }
+  .cloud.c2 { left: 48vw; }
+  .cloud.c3 { left: 70vw; }
+}
