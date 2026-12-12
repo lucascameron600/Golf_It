@@ -11,4 +11,6 @@ urlpatterns = [
     path("api/friends/", api.friends),
     path("api/friends/add/", api.add_friend),
     path("api/friends/accept/", api.accept_friend),
+    path("api/rounds/", api.save_round),
+    path("api/leaderboard/", api.leaderboard),
 ]

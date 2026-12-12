@@ -18,12 +18,13 @@
 
   <header class="top">
     <a class="brand" href="/"><span class="ball"></span>GOLF IT</a>
-    <span class="tagline">Full-size holes. Real pro yardages.</span>
     <nav class="account">
       {% if request.user.is_authenticated %}
-        <a href="/account/">{{ request.user.username }}</a> <a href="/logout/">Log out</a>
+        <a class="chip" href="/account/"><span class="avatar">{{ request.user.username|first|upper }}</span><span class="name">{{ request.user.username }}</span></a>
+        <a class="btn" href="/logout/">Log out</a>
       {% else %}
-        <a href="/login/">Log in</a> <a href="/join/">Join</a>
+        <a class="btn" href="/login/">Log in</a>
+        <a class="btn gold" href="/join/">Join</a>
       {% endif %}
     </nav>
   </header>

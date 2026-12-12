@@ -11,6 +11,19 @@ class User(AbstractUser):
     points = models.IntegerField(default=0)
     friend_code = models.CharField(max_length=8, unique=True, null=True)  # what a friend types to add you
     last_seen = models.DateTimeField(null=True)
+    # how they play (the stars and perks live in the game) and how their ball looks
+    style = models.CharField(max_length=8, default="balanced", choices=[
+        ("power", "Power Hitter: Power 5, Accuracy 2, Shaping 2, Touch 3"),
+        ("shaper", "Shot Shaper: Power 3, Accuracy 3, Shaping 5, Touch 1"),
+        ("balanced", "Balanced: Power 3, Accuracy 3, Shaping 3, Touch 3"),
+        ("short", "Short Game King: Power 2, Accuracy 4, Shaping 2, Touch 4"),
+    ])
+    ball_color = models.CharField(max_length=8, default="white", choices=[
+        ("white", "White"), ("yellow", "Yellow"), ("orange", "Orange"), ("pink", "Pink"), ("black", "Black"),
+    ])
+    trail = models.CharField(max_length=8, default="red", choices=[
+        ("red", "Red"), ("white", "White"), ("gold", "Gold"), ("off", "Off"),
+    ])
 
     def save(self, *args, **kwargs):
         while not self.friend_code:

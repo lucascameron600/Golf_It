@@ -3,7 +3,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import PasswordChangeForm
 from django.shortcuts import redirect, render
 
-from .forms import AccountForm, JoinForm, LoginForm
+from .forms import AccountForm, JoinForm, LoginForm, PlayerForm
 from .models import User
 
 
@@ -44,7 +44,13 @@ def account(request):
     # a copy of the user, so a bad edit doesn't change the name shown in the header
     profile_form = AccountForm(instance=User.objects.get(pk=request.user.pk))
     password_form = PasswordChangeForm(request.user)
-    if "save_profile" in request.POST:
+    player_form = PlayerForm(instance=request.user)
+    if "save_player" in request.POST:
+        player_form = PlayerForm(request.POST, instance=User.objects.get(pk=request.user.pk))
+        if player_form.is_valid():
+            player_form.save()
+            return redirect("/account/")
+    elif "save_profile" in request.POST:
         profile_form = AccountForm(request.POST, instance=User.objects.get(pk=request.user.pk))
         if profile_form.is_valid():
             profile_form.save()
@@ -55,4 +61,5 @@ def account(request):
             # stay logged in with the new password
             update_session_auth_hash(request, password_form.save())
             return redirect("/account/")
-    return render(request, "game/account.html", {"profile_form": profile_form, "password_form": password_form})
+    return render(request, "game/account.html",
+                  {"profile_form": profile_form, "password_form": password_form, "player_form": player_form})

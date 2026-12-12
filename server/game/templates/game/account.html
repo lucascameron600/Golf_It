@@ -14,6 +14,13 @@
     <p class="code">FRIEND CODE <b>{{ request.user.friend_code }}</b></p>
 
     <form method="post">
+      <h2>PLAYER</h2>
+      {% csrf_token %}
+      {{ player_form.as_p }}
+      <button type="submit" name="save_player">SAVE PLAYER</button>
+    </form>
+
+    <form method="post">
       <h2>PROFILE</h2>
       {% csrf_token %}
       {{ profile_form.as_p }}

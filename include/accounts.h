@@ -35,6 +35,10 @@ struct Accounts {
     bool signedIn = false;
     std::string name;        // the signed-in player
     std::string friendCode;  // what a friend types to add this player
+    // picked on the website's account page
+    std::string style = "balanced";  // power, shaper, balanced or short
+    std::string ballColor = "white";
+    std::string trail = "red";       // the shot tracer: red, white, gold or off
     // the leaderboard's tabs, best round first:
     // 0 = everyone, 1 = friends, 2 = this player's own best rounds
     std::vector<LeaderboardRow> leaderboard[3];
@@ -48,6 +52,9 @@ namespace accountsApi {
     void refresh();                                  // ask for your code, friends and requests
     void addFriend(const std::string& code);
     void acceptFriend(const std::string& name);
+    void refreshLeaderboard();                       // fills accounts.leaderboard
+    // a finished round goes on the board (only when signed in)
+    void saveRound(const std::vector<int>& strokes, const std::vector<int>& pars);
     void poll(Accounts& accounts, std::string& note); // note gets errors and "request sent"
 }
 

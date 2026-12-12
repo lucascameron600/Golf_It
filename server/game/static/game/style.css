@@ -51,19 +51,21 @@ body {
   background: url("hills.svg") left bottom / auto 100% repeat-x;  /* keeps the trees' shape on any width */
 }
 
-/* ---------- header ---------- */
+/* ---------- header: a glass bar the width of the game ---------- */
 .top {
-  width: 100%; max-width: 1312px; padding: 18px 16px 14px;
-  display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap;
+  width: calc(100% - 32px); max-width: 1280px; margin: 14px 0 18px; padding: 10px 12px 10px 18px;
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  border-radius: 14px; background: rgba(11, 23, 48, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.12); backdrop-filter: blur(8px);
 }
 .brand {
   display: inline-flex; align-items: center; gap: 12px;
-  font-size: 1.9rem; font-weight: 800; letter-spacing: 0.02em;
+  font-size: 1.5rem; font-weight: 800; letter-spacing: 0.04em;
   color: #fff; text-decoration: none;
 }
 /* the logo's golf ball */
 .brand .ball {
-  width: 30px; height: 30px; border-radius: 50%; flex: none; align-self: center;
+  width: 28px; height: 28px; border-radius: 50%; flex: none;
   background:
     radial-gradient(circle at 38% 34%, #b9bfc9 0 2px, transparent 2.5px),
     radial-gradient(circle at 60% 30%, #b9bfc9 0 2px, transparent 2.5px),
@@ -73,15 +75,26 @@ body {
     radial-gradient(circle at 35% 30%, #ffffff, #d9dde4 70%, #b8bec8);
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
 }
-.tagline { color: var(--muted); font-size: 0.95rem; font-weight: 600; }
-.tagline::before {
-  content: ""; display: inline-block; width: 28px; height: 3px; margin-right: 12px;
-  vertical-align: middle; background: var(--gold); border-radius: 2px;
+/* who's logged in, on the right */
+.brand, .account a { white-space: nowrap; }
+.account { display: flex; align-items: center; gap: 8px; font-size: 0.9rem; font-weight: 700; }
+.account a { color: #fff; text-decoration: none; }
+.btn { padding: 8px 14px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.18); }
+.btn:hover { background: rgba(255, 255, 255, 0.08); }
+.btn.gold { color: var(--navy); background: var(--gold); border-color: var(--gold); }
+.btn.gold:hover { background: #ffdc5c; }
+.chip { display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px 4px 4px; border-radius: 999px; }
+.chip:hover { background: rgba(255, 255, 255, 0.08); }
+.avatar {
+  width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+  background: #2e9e3e; font-size: 0.85rem;
 }
-
-/* who's logged in, on the right of the header */
-.account { margin-left: auto; display: flex; gap: 16px; font-size: 0.95rem; font-weight: 700; }
-.account a { color: var(--gold); text-decoration: none; }
+/* phones: just the avatar, so the bar stays on one line */
+@media (max-width: 480px) {
+  .brand { font-size: 1.25rem; }
+  .chip .name { display: none; }
+  .chip { padding-right: 4px; }
+}
 
 /* ---------- the game ---------- */
 main { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 0 16px; }
@@ -119,6 +132,17 @@ canvas {
 }
 .panel label { display: block; margin-bottom: 6px; font-size: 0.8rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
 .panel input {
+  width: 100%; padding: 10px 12px; border-radius: 8px; font: inherit; color: #fff;
+  background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.18);
+}
+/* the style picker: one row per style */
+.panel input[type="radio"] { width: auto; margin: 0 10px 0 0; accent-color: var(--gold); }
+.panel #id_style { display: grid; gap: 6px; }
+.panel #id_style label {
+  display: flex; align-items: center; margin: 0; padding: 10px 12px; border-radius: 8px; cursor: pointer;
+  background: rgba(255, 255, 255, 0.06); color: #fff; text-transform: none; letter-spacing: 0; font-size: 0.88rem;
+}
+.panel select {
   width: 100%; padding: 10px 12px; border-radius: 8px; font: inherit; color: #fff;
   background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.18);
 }
