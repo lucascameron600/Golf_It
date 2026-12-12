@@ -89,6 +89,18 @@ body {
   width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
   background: #2e9e3e; font-size: 0.85rem;
 }
+.account .howto { padding: 8px 6px; color: var(--muted); }
+.account .howto:hover { color: #fff; }
+@media (max-width: 700px) { .account .howto { display: none; } }  /* no room next to the buttons */
+
+/* the How to play page */
+.about p, .about li { font-size: 0.92rem; line-height: 1.5; color: rgba(255, 255, 255, 0.85); }
+.about ol, .about ul { margin: 0; padding-left: 20px; }
+.about table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.about td { padding: 7px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+.about td:first-child { color: var(--muted); }
+.about td:last-child { text-align: right; font-weight: 700; }
+
 /* phones: just the avatar, so the bar stays on one line */
 @media (max-width: 480px) {
   .brand { font-size: 1.25rem; }
